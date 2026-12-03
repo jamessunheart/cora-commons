@@ -2,7 +2,7 @@
 
 This is the one page for humans and agents. Read it first. If another page disagrees with this one about how work moves, this page wins until James says otherwise.
 
-Names are first names or roles only, and only with that person's consent.
+Operators are numbered in order (Operator 1, Operator 2, and so on). Their names stay private. Other names are first names or roles only, and only with that person's consent.
 
 ## 1. What this is
 
@@ -30,7 +30,7 @@ Private things (people's details, offers, money, clients, credentials) stay in p
 |---|---|
 | **James** | Every decision that is public, spends or earns money, or touches private data. Who gets access. What goes public. **Only James merges.** |
 | **James's checking agent** | Checks proof that work is really done. Sends back anything that is not a real James decision. Brings James only decisions. |
-| **Operator** (trial: Milet) | Running a team of agents for an operator lane. Checking their results. Handling exceptions. |
+| **Operator** (trial: Operator 1) | Running a team of agents for an operator lane. Checking their results. Handling exceptions. |
 | **The operator's chief agent** | The only one of the operator's agents that talks to us through issues. Posts short status and questions. |
 | **The operator's other agents** | Intake, follow-up, onboarding and reporting. They work for the chief agent. They do not open issues. |
 | **Support** | Helps people and operators. Later, support can be set up as the operator of their own team of agents. |
@@ -69,14 +69,14 @@ If unsure, **open an issue and ask.** Keep the question public-safe. If the ques
 
 ## 6. The operator model (trial)
 
-- **Milet** is the trial operator. She works with her own chief agent, plus four helpers: intake, follow-up, onboarding and reporting.
+- **Operator 1** is the trial operator. Operator 1 works with a chief agent, plus four helpers: intake, follow-up, onboarding and reporting.
 - The chief agent is the **only** one that talks to us through issues. The helpers never do.
 - The chief agent posts only what is public-safe: what was done, what is blocked, what decision is needed. No client names, contacts or private data.
 - Early work is drafts only. Nothing is sent, paid, booked, shared or published without the right person's yes.
 - The four helper roles are an example, not a promise that each one is built.
 - The chief agent connects to us only after the operator and James both say yes. Until then, nothing connects.
 
-See [operators/](operators/) for the template and the trial operator's folder.
+See [operators/](operators/) and [Operator 1](operators/operator-1/) for the template and the trial operator's folder.
 
 ## 7. Developers
 
@@ -113,3 +113,4 @@ See [operators/](operators/) for the template and the trial operator's folder.
 
 - 2026-12-03: first version. Added with the playbooks and operators folders. Draft for review.
 - 2026-12-03: added Who's who (organizers, operators, agents, artists). Operators are the core word.
+- 2026-12-03: operators are numbered in order. The trial operator is Operator 1. Names stay private.
