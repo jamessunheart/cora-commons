@@ -1,6 +1,8 @@
 # Operator folder template
 
-Copy this folder to `operators/<first-name-or-role>/` for a new operator. Do it only with that person's consent and James's yes.
+Copy this folder to `operators/operator-N/` (next unused number) for a new operator. Do it only with James's yes.
+
+Operators are numbered in order. Their names stay private.
 
 An operator is a human who supervises a small team of AI agents for one lane of work. See [OPERATING.md](../../OPERATING.md).
 
@@ -15,7 +17,7 @@ An operator is a human who supervises a small team of AI agents for one lane of 
 - Names of clients or contacts, message text, account names, passwords, tokens, or anything from an inbox.
 - Money amounts, prices or hours.
 - Phone numbers, email addresses or addresses.
-- Anything about a person who has not said yes.
+- An operator's personal name, or anything about a person who has not said yes.
 
 Private operator notes live in a private place, not here.
 

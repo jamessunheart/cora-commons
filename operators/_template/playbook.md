@@ -1,4 +1,4 @@
-# Operator playbook: <first name or role>
+# Operator playbook: Operator N
 
 Version 0.1 (draft). Status: <trial | active | paused>.
 
