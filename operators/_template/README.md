@@ -10,6 +10,8 @@ An operator is a human who supervises a small team of AI agents for one lane of 
 
 - A short README: the role, the focus, and the status (trial, active, paused).
 - The operator's playbook, written in plain words and public-safe: [playbook.md](playbook.md).
+- Agent specs, copied from [agents/](agents/) (chief, intake, reporting). Replace N with the operator's number. No personal names.
+- A first client journey map: [client-journey.md](client-journey.md).
 - Version and changelog lines.
 
 ## What may never go in a public operator folder
