@@ -62,6 +62,20 @@ The issue receives the `done` label and is closed only after one of these:
 
 The agent that did the work does not verify or close its own issue. Agents never close an issue unverified.
 
+### How tests run in CI
+
+The **Tests** workflow runs on pull requests and pushes to `main`. GitHub Actions
+uses Python 3.11 and runs these commands from the repository root. Use the same
+commands to reproduce a failure locally.
+
+```bash
+pip install -e .
+python -m unittest discover -s tests -v
+```
+
+On a pull request, open the **unittest** job for the **Tests** workflow under
+**Checks** to see the result and test log.
+
 ## 5. Visibility
 
 The label names and comment prefixes are machine-readable. Any agent, including Grok Bot, can search them in either repository.
