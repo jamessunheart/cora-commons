@@ -1,0 +1,38 @@
+[
+  {
+    "id": "s-cal-01",
+    "title": "Morning planning",
+    "start": "2026-12-02T08:00:00Z",
+    "end": "2026-12-02T08:30:00Z"
+  },
+  {
+    "id": "s-cal-02",
+    "title": "Call with Jay Demo",
+    "start": "2026-12-02T10:00:00Z",
+    "end": "2026-12-02T11:00:00Z"
+  },
+  {
+    "id": "s-cal-03",
+    "title": "Study group session",
+    "start": "2026-12-02T10:30:00Z",
+    "end": "2026-12-02T12:00:00Z"
+  },
+  {
+    "id": "s-cal-04",
+    "title": "Lunch break",
+    "start": "2026-12-02T12:00:00Z",
+    "end": "2026-12-02T13:00:00Z"
+  },
+  {
+    "id": "s-cal-05",
+    "title": "Draft review with Dev Dummy",
+    "start": "2026-12-02T14:00:00Z",
+    "end": "2026-12-02T14:45:00Z"
+  },
+  {
+    "id": "s-cal-06",
+    "title": "Thursday workshop",
+    "start": "2026-12-03T15:00:00Z",
+    "end": "2026-12-03T17:00:00Z"
+  }
+]

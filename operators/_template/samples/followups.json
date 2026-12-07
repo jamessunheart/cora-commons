@@ -1,0 +1,58 @@
+[
+  {
+    "id": "s-fu-01",
+    "owner": "operator",
+    "task": "Send the workshop notes to Ada Sample",
+    "due": "2026-12-01",
+    "status": "open"
+  },
+  {
+    "id": "s-fu-02",
+    "owner": "operator",
+    "task": "Confirm Thursday's venue with Ben Placeholder",
+    "due": "2026-12-02",
+    "status": "open"
+  },
+  {
+    "id": "s-fu-03",
+    "owner": "operator",
+    "task": "Give Dev Dummy feedback on the draft",
+    "due": "2026-12-01",
+    "status": "open"
+  },
+  {
+    "id": "s-fu-04",
+    "owner": "intake-agent",
+    "task": "Check whether the beginner track has space for Finn Fakename",
+    "due": "2026-12-03",
+    "status": "open"
+  },
+  {
+    "id": "s-fu-05",
+    "owner": "operator",
+    "task": "Return the signed form to Gus Mock",
+    "due": "2026-12-04",
+    "status": "open"
+  },
+  {
+    "id": "s-fu-06",
+    "owner": "chief-agent",
+    "task": "Find out who runs next week's session",
+    "due": "2026-12-02",
+    "status": "open"
+  },
+  {
+    "id": "s-fu-07",
+    "owner": "operator",
+    "task": "Answer Kit Sample about the certificate",
+    "due": "2026-11-28",
+    "status": "open"
+  },
+  {
+    "id": "s-fu-08",
+    "owner": "reporting-agent",
+    "task": "Add last week's session count to the summary",
+    "due": "2026-11-30",
+    "status": "done"
+  }
+]
