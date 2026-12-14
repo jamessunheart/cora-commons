@@ -1,0 +1,10 @@
+[Unit]
+Description=Plan restarts for a worker snapshot
+
+[Service]
+Type=oneshot
+User=example-healer
+WorkingDirectory=/opt/example/state
+ExecStart=/opt/example/venv/bin/python /opt/example/cora-commons/heal.py --workers /opt/example/inputs/workers.json --config /opt/example/inputs/restart_commands.json
+NoNewPrivileges=true
+UMask=0077
