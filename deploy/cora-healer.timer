@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the worker snapshot every two minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/2:00
+AccuracySec=1s
+Unit=cora-healer.service
+
+[Install]
+WantedBy=timers.target
