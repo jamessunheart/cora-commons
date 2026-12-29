@@ -93,6 +93,37 @@ button, input, select { font: inherit; color: inherit; }
   color: #ffe7b0;
 }
 
+.globe-label.path-label {
+  border-color: rgba(247, 241, 230, 0.8);
+  color: #f7f1e6;
+}
+
+.lit-path-invite,
+.lit-path {
+  position: absolute;
+  z-index: 6;
+  left: 12px;
+  bottom: 228px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(8, 7, 12, 0.96);
+  border: 1px solid rgba(232, 194, 122, 0.35);
+}
+
+.lit-path {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 20px));
+  max-height: min(72dvh, 640px);
+  overflow: auto;
+}
+
+.lit-path svg { width: 100%; height: auto; display: block; margin: 8px 0; }
+.lit-path h2 { margin: 4px 0 8px; font-size: 20px; }
+.lit-path-invite p { margin: 0 0 8px; }
+
 .globe-label.wayfinder-label {
   z-index: 2;
   border-color: rgba(126, 224, 210, 0.85);
@@ -105,7 +136,8 @@ button, input, select { font: inherit; color: inherit; }
 .app.first-visit .panel,
 .app.first-visit .layer-note,
 .app.first-visit .quest-feed,
-.app.first-visit .builders-feed {
+.app.first-visit .builders-feed,
+.app.first-visit .lit-path-invite {
   display: none;
 }
 
@@ -961,4 +993,22 @@ a.primary {
     bottom: 168px;
     max-height: 18dvh;
   }
+
+  .lit-path-invite {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: 210px;
+  }
+
+  .lit-path {
+    top: 64px;
+    bottom: auto;
+    max-height: calc(100dvh - 84px);
+    padding: 10px 12px;
+  }
+
+  .lit-path h2 { font-size: 18px; }
+  .lit-path p { margin: 6px 0; font-size: 14px; }
+  .lit-path svg { margin: 6px 0; }
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { EXAMPLE_AVATARS, REGIONS, type Stage } from "@/lib/game";
+import { CLAUDE_FIRE, LIT_PATH_CENTER, SHARED_TABLE, litPathLine, quietPathParts } from "@/lib/litPath";
 
 export type GlobeLayer = "classic" | "enhanced" | "etheric";
 
@@ -83,6 +84,14 @@ const STAGE_COLOR: Record<Stage, number> = {
   Saga: 0xff9d62,
   Legacy: 0xfff4c8,
 };
+
+const LIT_PATH_GLOBE_SCALE = 780;
+
+function scaledLitPoint(lat: number, lng: number, radius: number) {
+  const origin = latLngToVector3(LIT_PATH_CENTER.lat, LIT_PATH_CENTER.lng, 1);
+  const point = latLngToVector3(lat, lng, 1);
+  return origin.clone().add(point.sub(origin).multiplyScalar(LIT_PATH_GLOBE_SCALE)).normalize().multiplyScalar(radius);
+}
 
 function latLngToVector3(lat: number, lng: number, radius: number) {
   const phi = (90 - lat) * (Math.PI / 180);
@@ -533,6 +542,9 @@ export function GlobeCanvas({
     const questRoot = new THREE.Group();
     scene.add(questRoot);
     const questLabels: HTMLDivElement[] = [];
+    const pathRoot = new THREE.Group();
+    scene.add(pathRoot);
+    const pathLabels: HTMLDivElement[] = [];
 
     scene.add(new THREE.AmbientLight(0x9eb6d4, 0.55));
     const sun = new THREE.DirectionalLight(0xfff1d2, 1.35);
@@ -1193,6 +1205,51 @@ export function GlobeCanvas({
         }
         hostRoot.userData.key = hostKey;
       }
+      if (pathRoot.userData.key !== state.layer) {
+        clearGroup(pathRoot);
+        for (const label of pathLabels) label.remove();
+        pathLabels.length = 0;
+        if (state.layer === "enhanced") {
+          const curve = new THREE.CatmullRomCurve3(litPathLine().map((point) => scaledLitPoint(point.lat, point.lng, 1.09)));
+          pathRoot.add(new THREE.Mesh(
+            new THREE.TubeGeometry(curve, 48, 0.022, 8, false),
+            new THREE.MeshBasicMaterial({ color: 0x1a1208 }),
+          ));
+          pathRoot.add(new THREE.Mesh(
+            new THREE.TubeGeometry(curve, 48, 0.012, 8, false),
+            new THREE.MeshBasicMaterial({ color: 0xfff6d8 }),
+          ));
+          const marks = [
+            { lat: CLAUDE_FIRE.lat, lng: CLAUDE_FIRE.lng, color: 0xffb15a, label: "Claude's fire" },
+            { lat: LIT_PATH_CENTER.lat, lng: LIT_PATH_CENTER.lng, color: 0x7eb6ff, label: "Lit path · optional" },
+            { lat: SHARED_TABLE.lat, lng: SHARED_TABLE.lng, color: 0xc4923e, label: "Shared Table" },
+            ...quietPathParts().filter((part) => part.kind === "bench" || part.kind === "lantern").map((part) => ({
+              lat: part.lat,
+              lng: part.lng,
+              color: part.kind === "bench" ? 0x8a6232 : 0x7ee0d2,
+              label: part.kind === "bench" ? "Quiet Path bench" : "Quiet Path lantern",
+            })),
+          ];
+          for (const mark of marks) {
+            const bead = new THREE.Mesh(
+              new THREE.SphereGeometry(0.012, 12, 12),
+              new THREE.MeshBasicMaterial({ color: mark.color }),
+            );
+            bead.position.copy(scaledLitPoint(mark.lat, mark.lng, 1.1));
+            pathRoot.add(bead);
+            const label = document.createElement("div");
+            label.className = "globe-label path-label";
+            label.textContent = mark.label;
+            label.dataset.lat = String(mark.lat);
+            label.dataset.lng = String(mark.lng);
+            if (mark.label === "Lit path · optional") {
+              labelLayer.appendChild(label);
+              pathLabels.push(label);
+            }
+          }
+        }
+        pathRoot.userData.key = state.layer;
+      }
       const joyKey = `${state.layer}:${state.showJoy}:${state.joyMoments.map((moment) => `${moment.id}:${moment.glow.toFixed(2)}:${moment.label}`).join("|")}`;
       if (joyRoot.userData.key !== joyKey) {
         clearGroup(joyRoot);
@@ -1358,6 +1415,19 @@ export function GlobeCanvas({
           label.style.transform = `translate(${(projected.x * 0.5 + 0.5) * root.clientWidth}px, ${(-projected.y * 0.5 + 0.5) * root.clientHeight}px) translate(-50%, -180%)`;
         }
       }
+      for (const label of pathLabels) {
+        const lat = Number(label.dataset.lat);
+        const lng = Number(label.dataset.lng);
+        const point = scaledLitPoint(lat, lng, 1.12);
+        const facing = point.clone().normalize().dot(camera.position.clone().normalize());
+        if (facing < 0.1 || state.layer !== "enhanced") {
+          label.style.opacity = "0";
+        } else {
+          const projected = point.project(camera);
+          label.style.opacity = "1";
+          label.style.transform = `translate(${(projected.x * 0.5 + 0.5) * root.clientWidth}px, ${(-projected.y * 0.5 + 0.5) * root.clientHeight - 36}px) translate(-50%, -190%)`;
+        }
+      }
       for (const label of hostLabels) {
         const lat = Number(label.dataset.lat);
         const lng = Number(label.dataset.lng);
@@ -1441,6 +1511,7 @@ export function GlobeCanvas({
       const rankedLabels = [
         ...views.filter((view) => view.id === "wayfinder" || view.id === "player").map((view) => view.label),
         ...views.filter((view) => view.id !== "wayfinder" && view.id !== "player").map((view) => view.label),
+        ...pathLabels,
         ...hostLabels,
         ...joyLabels,
         ...parcelLabels,
@@ -1464,7 +1535,7 @@ export function GlobeCanvas({
           label.style.visibility = "hidden";
           continue;
         }
-        const priority = label.classList.contains("wayfinder-label") || label.classList.contains("player");
+        const priority = label.classList.contains("wayfinder-label") || label.classList.contains("player") || label.classList.contains("path-label");
         if (priority && label.dataset.ax && label.dataset.ay) {
           const originX = Number(label.dataset.ax);
           const originY = Number(label.dataset.ay);
@@ -1502,7 +1573,10 @@ export function GlobeCanvas({
 
       if (state.focus && state.focus.nonce !== focusNonce) {
         focusNonce = state.focus.nonce;
-        focusGoal.copy(latLngToVector3(state.focus.lat, state.focus.lng, camera.position.length()));
+        const closeLook = Math.abs(state.focus.lat - LIT_PATH_CENTER.lat) < 0.001 && Math.abs(state.focus.lng - LIT_PATH_CENTER.lng) < 0.001;
+        if (closeLook) controls.minDistance = root.clientWidth < 820 ? 2.05 : 1.5;
+        const lookDistance = closeLook ? (root.clientWidth < 820 ? 2.15 : 1.62) : camera.position.length();
+        focusGoal.copy(latLngToVector3(state.focus.lat, state.focus.lng, lookDistance));
         focusing = true;
         controls.autoRotate = false;
       }
@@ -1541,6 +1615,7 @@ export function GlobeCanvas({
       clearGroup(aiRoot);
       clearGroup(parcelRoot);
       clearGroup(hostRoot);
+      clearGroup(pathRoot);
       clearGroup(builderRoot);
       clearGroup(beamRoot);
       for (const label of builderLabels) label.remove();
@@ -1548,6 +1623,7 @@ export function GlobeCanvas({
       for (const label of aiLabels) label.remove();
       for (const label of parcelLabels) label.remove();
       for (const label of hostLabels) label.remove();
+      for (const label of pathLabels) label.remove();
       labelLayer.remove();
       root.removeChild(renderer.domElement);
     };

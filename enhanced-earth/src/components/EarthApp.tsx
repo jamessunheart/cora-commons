@@ -6,6 +6,8 @@ import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById }
 import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoints, workYield } from "@/lib/simulation";
 import { builderRibbonOn, hallGlowOn } from "@/lib/mechanics";
 import { FoundersGallery } from "@/components/FoundersGallery";
+import { LitPathView } from "@/components/LitPathView";
+import { LIT_PATH_CENTER, LIT_PATH_SENTENCE } from "@/lib/litPath";
 import { FirstPath } from "@/components/FirstPath";
 import { HostQr } from "@/components/HostQr";
 import { HOST_KINDS } from "@/lib/hostRules";
@@ -58,6 +60,7 @@ export function EarthApp() {
   const [showJoy, setShowJoy] = useState(true);
   const [showBuilders, setShowBuilders] = useState(false);
   const [showQuests, setShowQuests] = useState(false);
+  const [showLitPath, setShowLitPath] = useState(false);
   const [buildersLive, setBuildersLive] = useState<BuildersLiveView | null>(null);
   const [realQuests, setRealQuests] = useState<RealQuestView | null>(null);
   const [builderTab, setBuilderTab] = useState<"talk" | "log" | "memory">("talk");
@@ -574,6 +577,19 @@ export function EarthApp() {
           </button>
           <button
             type="button"
+            className={showLitPath ? "pill-button active" : "pill-button"}
+            onClick={() => {
+              setLayer("enhanced");
+              setPanelOpen(false);
+              setShowLitPath(true);
+              flyTo(LIT_PATH_CENTER.lat, LIT_PATH_CENTER.lng);
+              document.querySelector(".app")?.scrollTo(0, 0);
+            }}
+          >
+            See the lit path
+          </button>
+          <button
+            type="button"
             className={soundOn ? "pill-button active" : "pill-button"}
             onClick={() => {
               const next = !soundOn;
@@ -601,6 +617,26 @@ export function EarthApp() {
           note={world?.oneMentor.selfFunding ? "Self-funding, free to members" : "Operator credits are behind"}
         />
       </div>
+
+      {!showFirstPath && !showLitPath && (
+        <aside className="lit-path-invite">
+          <p>{LIT_PATH_SENTENCE}</p>
+          <button
+            type="button"
+            className="choice"
+            onClick={() => {
+              setLayer("enhanced");
+              setPanelOpen(false);
+              setShowLitPath(true);
+              flyTo(LIT_PATH_CENTER.lat, LIT_PATH_CENTER.lng);
+              document.querySelector(".app")?.scrollTo(0, 0);
+            }}
+          >
+            See the lit path
+          </button>
+        </aside>
+      )}
+      {showLitPath && <LitPathView onClose={() => setShowLitPath(false)} />}
 
       <p className="layer-note">
         {layer === "classic"
