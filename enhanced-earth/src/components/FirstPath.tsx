@@ -53,8 +53,22 @@ export function FirstPath({
   });
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setGlobeSeen(true), 5000);
-    return () => window.clearTimeout(timer);
+    let cancelled = false;
+    let timer = 0;
+    const start = () => {
+      if (cancelled) return;
+      const canvas = document.querySelector("canvas");
+      if (!canvas || canvas.clientWidth < 40 || canvas.clientHeight < 40) {
+        timer = window.setTimeout(start, 80);
+        return;
+      }
+      timer = window.setTimeout(() => setGlobeSeen(true), 5000);
+    };
+    start();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -89,8 +103,10 @@ export function FirstPath({
             <li><strong>Builders own it.</strong> The game is open for members and builders to improve.</li>
             <li><strong>See your future impact.</strong> Meet Your Future, and your Legend lives on.</li>
           </ul>
-          <button type="button" className="primary" onClick={() => setWhySeen(true)}>Become a Legend the future is meeting</button>
-          <button type="button" className="choice" onClick={() => setWhySeen(true)}>Skip</button>
+          <div className="why-actions">
+            <button type="button" className="primary" onClick={() => setWhySeen(true)}>Become a Legend the future is meeting</button>
+            <button type="button" className="choice" onClick={() => setWhySeen(true)}>Skip</button>
+          </div>
         </div>
       </div>
     );

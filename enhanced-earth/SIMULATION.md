@@ -192,9 +192,13 @@ Story chapters open only from real actions. The public Wayfinder Journal combine
 
 Open GitHub issues in jamessunheart/cora-commons labeled `one-world` or `ai-build` appear as missions on the globe, at the host or area the issue names. Each quest shows its title, an illustrative reward, and a Take this quest link to the public issue. The server reads the public GitHub API, caches the result, and sends no token. Closing the issue through a merged pull request completes the quest and lights a point credited to the builder's Legend. A closed issue without a merged pull request does not complete the quest.
 
+## Mechanics plug-ins
+
+Each mechanic is a plug-in with a manifest: id, flag, title, and summary. `registerMechanic` refuses a plug-in that starts on, uses anything other than points, or asks for the network or `eval`. The harness plays the mechanic with the flag off, then on. A Steward still turns the flag on in the shared world. The proposer cannot review or merge their own mechanic.
+
 ## Review fixes
 
-A member cannot confirm the Builder step that grants Steward. Only the app owner or an existing Steward can confirm that final step. A proposer cannot review or merge their own mechanic. Signed-out visitors see host counts only. A host join code is shown only to that host's Stewards. A member name shows at a host only after that member opts in. Deleting a member clears the rows keyed to that person and revokes the AI tokens they issued. One member may hold at most 3 active AI tokens, and those tokens share one 30-a-minute limit.
+A member cannot confirm the Builder step that grants Steward. Only the app owner or an existing Steward can confirm that final step. A proposer cannot review or merge their own mechanic. Signed-out visitors see host counts only. A host join code is shown only to that host's Stewards. A member name shows at a host only after that member opts in. Signed-out views also hide personal Legend names, character names, and Talk authors. AI Legends and labeled examples stay visible. Deleting a member clears the rows keyed to that person and revokes the AI tokens they issued. One member may hold at most 3 active AI tokens, and those tokens share one 30-a-minute limit.
 
 ## Example data
 

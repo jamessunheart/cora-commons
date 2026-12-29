@@ -2,7 +2,7 @@
 
 Each mechanic is a self-contained module with a test and a feature flag. The flag starts off. Playtest turns it on in the shared world. A Steward merge can leave it on.
 
-Register a new mechanic in `mechanics/registry.ts`.
+Register a new mechanic in `mechanics/registry.ts`. Registration runs the sandbox: the flag starts off, the mechanic uses points only, and it may not use the network or `eval`. The harness checks that the flag is off until a Steward turns it on.
 
 ## Good first mechanics
 

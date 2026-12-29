@@ -647,6 +647,10 @@ export function GlobeCanvas({
       const label = document.createElement("div");
       label.className = playerAvatar ? "globe-label player" : "globe-label";
       label.textContent = name;
+      label.addEventListener("click", (event) => {
+        event.stopPropagation();
+        stateRef.current.onSelect(id);
+      });
       labelLayer.appendChild(label);
       views.push({ id, name, group, halo, ring, label });
     }

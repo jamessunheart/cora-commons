@@ -46,6 +46,10 @@ try {
     assert.equal(host.joinCode, null);
     assert.equal(Array.isArray(host.joined) && host.joined.length === 0, true);
   }
+  for (const member of body.members ?? []) {
+    if (member.example || member.ai) continue;
+    assert.ok(member.name === "A Legend" || member.name === "A guest", member.name);
+  }
   console.log("signed-out /api/world hides join codes and host member names");
 } finally {
   if (child.pid) {

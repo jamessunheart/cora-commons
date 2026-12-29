@@ -21,6 +21,7 @@ import { clearJoyFor, joyLiftFor, listJoyMoments } from "./joy";
 import { assertJoinsOpen, joinsPaused, listModerationLegends } from "./guest";
 import { isClaimedOwner } from "./ownerClaim";
 import { publicTextAllowed } from "./guestRules";
+import { publicLegendName } from "./reviewRules";
 import {
   assertCanControlWorld,
   assertControlRate,
@@ -474,7 +475,7 @@ function milestoneViews(levelId: LevelId, checked: string[]): MilestoneView[] {
   );
 }
 
-async function listMembers(): Promise<WorldMember[]> {
+async function listMembers(signedOut: boolean, viewerId: string | null): Promise<WorldMember[]> {
   const rows = await sql<StateRow & { owner_key: string }>(
     `select owner_key, ${STATE_COLUMNS} from player_state where avatar_name is not null and hidden = false`,
   );
@@ -484,7 +485,14 @@ async function listMembers(): Promise<WorldMember[]> {
     if (!avatar) continue;
     members.push({
       id: avatar.memberId,
-      name: avatar.name,
+      name: publicLegendName({
+        signedOut,
+        name: avatar.name,
+        ai: row.player_kind === "ai",
+        example: false,
+        guest: Boolean(row.guest),
+        mine: viewerId === avatar.memberId,
+      }),
       regionId: avatar.regionId,
       regionName: avatar.regionName,
       lat: avatar.lat,
@@ -698,7 +706,7 @@ function bondsFor(members: WorldMember[], mentors: MentorView[], viewer: PlayerA
   return bonds;
 }
 
-async function charactersFor(viewer: PlayerAvatar | null): Promise<CharacterView[]> {
+async function charactersFor(viewer: PlayerAvatar | null, signedOut: boolean): Promise<CharacterView[]> {
   const examples: CharacterView[] = EXAMPLE_CHARACTERS.flatMap((character) => {
     const region = regionById(character.regionId);
     if (!region) return [];
@@ -721,7 +729,14 @@ async function charactersFor(viewer: PlayerAvatar | null): Promise<CharacterView
     if (!region) continue;
     grown.push({
       id: row.member_id,
-      name: row.character_name,
+      name: publicLegendName({
+        signedOut,
+        name: row.character_name,
+        ai: row.player_kind === "ai",
+        example: false,
+        guest: Boolean(row.guest),
+        mine: viewer?.memberId === row.member_id,
+      }),
       role,
       level: characterLevel(row.membership_level, row.points),
       story: `${row.player_kind === "ai" ? "AI player. " : ""}${characterStory({
@@ -763,7 +778,7 @@ export async function loadWorld(owner: string | null, catchUp: boolean, walkInCo
   const mentorIds = owner ? await mentorIdsFor(owner) : [];
   const avatar = row ? toAvatar(row, mentorIds) : null;
   const checked = owner ? await checkedIds(owner) : [];
-  const members = await listMembers();
+  const members = await listMembers(!owner, avatar?.memberId ?? null);
   const mentors = await mentorCatalog();
   const visions = await listVisions(owner);
   const fundRows = await sql<{ points: number; credits: number; operator_points: number }>(
@@ -867,7 +882,7 @@ export async function loadWorld(owner: string | null, catchUp: boolean, walkInCo
     mentors,
     bonds: bondsFor(members, mentors, avatar),
     milestones: row?.agreed_at ? milestoneViews(avatar?.levelId ?? "explorer", checked) : [],
-    characters: await charactersFor(avatar),
+    characters: await charactersFor(avatar, !owner),
     mentees,
     operatorLog: operatorLog.map((item) => ({
       summary: item.summary,

@@ -10,8 +10,9 @@ import { mechanic as openFirst } from "./open-first/index.ts";
 import { mechanic as recoveryCharge } from "./recovery-charge/index.ts";
 import { mechanic as songOfDay } from "./song-of-day/index.ts";
 import { mechanic as sparkLedger } from "./spark-ledger/index.ts";
+import { registerMechanic, type RegisteredMechanic } from "./plugin.ts";
 
-export const MECHANICS = [
+const REGISTERED = [
   hallGlow,
   builderRibbon,
   lanesWorkbooks,
@@ -24,7 +25,9 @@ export const MECHANICS = [
   openFirst,
   lucidCrossing,
   sparkLedger,
-] as const;
+].map((mechanic) => registerMechanic(mechanic));
+
+export const MECHANICS: readonly RegisteredMechanic[] = REGISTERED;
 
 export type MechanicFlag = (typeof MECHANICS)[number]["flag"];
 

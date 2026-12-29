@@ -5,6 +5,8 @@ import {
   hostMemberNameVisible,
   mayConfirmFinalStep,
   mayReviewOwnMechanic,
+  publicLegendName,
+  publicTalkAuthor,
   selfConfirmAllowed,
   tokenIssueAllowed,
 } from "./reviewRules.ts";
@@ -47,4 +49,13 @@ test("signed-out host views hide join codes and member names", () => {
 test("one member cannot hold more than the AI token cap", () => {
   assert.equal(tokenIssueAllowed(2), true);
   assert.equal(tokenIssueAllowed(3), false);
+});
+
+test("signed-out views hide personal legend names and talk authors", () => {
+  assert.equal(publicLegendName({ signedOut: true, name: "River", ai: false, example: false, guest: true, mine: false }), "A guest");
+  assert.equal(publicLegendName({ signedOut: true, name: "River", ai: false, example: false, guest: false, mine: false }), "A Legend");
+  assert.equal(publicLegendName({ signedOut: true, name: "Grok", ai: true, example: false, guest: false, mine: false }), "Grok");
+  assert.equal(publicLegendName({ signedOut: false, name: "River", ai: false, example: false, guest: true, mine: true }), "River");
+  assert.equal(publicTalkAuthor(true, "River"), "A member");
+  assert.equal(publicTalkAuthor(false, "River"), "River");
 });

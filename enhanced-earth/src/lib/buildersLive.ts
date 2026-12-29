@@ -11,6 +11,7 @@ import {
   publicMarkdown,
   publicText,
 } from "./buildersLiveRules";
+import { publicTalkAuthor } from "./reviewRules";
 
 export type LiveBuilder = {
   id: string;
@@ -195,7 +196,17 @@ function emptySnapshot(note: string): BuildersLiveSnapshot {
 }
 
 async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
-  const issues = asList(await githubGet(`/repos/${COMMONS_REPO}/issues?state=all&labels=one-world&per_page=30`));
+  const labeled = [
+    ...asList(await githubGet(`/repos/${COMMONS_REPO}/issues?state=all&labels=one-world&per_page=30`)),
+    ...asList(await githubGet(`/repos/${COMMONS_REPO}/issues?state=all&labels=ai-build&per_page=30`)),
+  ];
+  const seenIssues = new Set<number>();
+  const issues = labeled.filter((issue) => {
+    const number = typeof issue.number === "number" ? issue.number : null;
+    if (number === null || seenIssues.has(number)) return false;
+    seenIssues.add(number);
+    return true;
+  });
   const pulls = asList(await githubGet(`/repos/${COMMONS_REPO}/pulls?state=all&per_page=30`));
   const builders = new Map<string, LiveBuilder>();
   for (const home of BUILDER_HOMES) {
@@ -425,7 +436,7 @@ async function withTalk(snap: BuildersLiveSnapshot, viewer: string | null): Prom
     talk[row.builder_id] ??= [];
     talk[row.builder_id].push({
       id: row.id,
-      author: publicText(row.author_label),
+      author: publicTalkAuthor(viewer === null, publicText(row.author_label)),
       body: publicText(row.body),
       at: new Date(row.created_at).toISOString(),
       url: row.github_url,

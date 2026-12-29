@@ -17,14 +17,35 @@ const CLAIM_TABLES: { table: string; column: string }[] = [
   { table: "player_history", column: "owner_key" },
   { table: "mentor_checks", column: "mentee_key" },
   { table: "member_mentors", column: "owner_key" },
+  { table: "ai_tasks", column: "owner_key" },
   { table: "visions", column: "owner_key" },
   { table: "vision_supports", column: "owner_key" },
   { table: "operator_log", column: "owner_key" },
+  { table: "operator_nodes", column: "owner_key" },
+  { table: "operator_notes", column: "owner_key" },
   { table: "host_joins", column: "owner_key" },
   { table: "parcel_shares", column: "owner_key" },
   { table: "joy_moments", column: "owner_key" },
   { table: "joy_joins", column: "owner_key" },
+  { table: "mechanic_supports", column: "owner_key" },
+  { table: "mechanic_proposals", column: "owner_key" },
+  { table: "mechanic_play", column: "owner_key" },
+  { table: "shared_mechanic", column: "owner_key" },
+  { table: "hall_of_builders", column: "owner_key" },
+  { table: "legend_principle_invites", column: "owner_key" },
+  { table: "legend_resonance", column: "owner_key" },
+  { table: "legend_spreads", column: "inviter_key" },
+  { table: "legacy_covenants", column: "owner_key" },
+  { table: "legend_asks", column: "owner_key" },
+  { table: "legend_decision_scopes", column: "owner_key" },
+  { table: "legend_decisions", column: "owner_key" },
+  { table: "builder_talk", column: "owner_key" },
+  { table: "builder_talk_rate", column: "owner_key" },
+  { table: "wayfinder_guides", column: "owner_key" },
+  { table: "state_action_rate", column: "actor_key" },
+  { table: "guest_issues", column: "guest_key" },
   { table: "adoptions", column: "human_owner" },
+  { table: "adoptions", column: "ai_owner" },
 ];
 
 async function secret(): Promise<string> {
@@ -186,7 +207,12 @@ export async function claimGuest(account: string, guestOwner: string | null): Pr
     account,
   ]);
   for (const item of CLAIM_TABLES) {
-    await sql(`update ${item.table} set ${item.column} = $2 where ${item.column} = $1`, [guestOwner, account]).catch(() => undefined);
+    try {
+      await sql(`update ${item.table} set ${item.column} = $2 where ${item.column} = $1`, [guestOwner, account]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (!/does not exist|undefined_table/i.test(message)) throw error;
+    }
   }
   const { upgradeOwnerKey } = await import("./ownerClaim");
   await upgradeOwnerKey(guestOwner, account);

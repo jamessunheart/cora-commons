@@ -34,3 +34,19 @@ export function hostMemberNameVisible(input: {
 export function tokenIssueAllowed(activeCount: number): boolean {
   return activeCount < AI_TOKEN_CAP;
 }
+
+export function publicLegendName(input: {
+  signedOut: boolean;
+  name: string;
+  ai: boolean;
+  example: boolean;
+  guest: boolean;
+  mine: boolean;
+}): string {
+  if (!input.signedOut || input.mine || input.example || input.ai) return input.name;
+  return input.guest ? "A guest" : "A Legend";
+}
+
+export function publicTalkAuthor(signedOut: boolean, author: string): string {
+  return signedOut ? "A member" : author;
+}

@@ -56,8 +56,8 @@ export function EarthApp() {
   const [layer, setLayer] = useState<GlobeLayer>("enhanced");
   const [showParcels, setShowParcels] = useState(true);
   const [showJoy, setShowJoy] = useState(true);
-  const [showBuilders, setShowBuilders] = useState(true);
-  const [showQuests, setShowQuests] = useState(true);
+  const [showBuilders, setShowBuilders] = useState(false);
+  const [showQuests, setShowQuests] = useState(false);
   const [buildersLive, setBuildersLive] = useState<BuildersLiveView | null>(null);
   const [realQuests, setRealQuests] = useState<RealQuestView | null>(null);
   const [builderTab, setBuilderTab] = useState<"talk" | "log" | "memory">("talk");
@@ -147,6 +147,10 @@ export function EarthApp() {
   useEffect(() => {
     const done = window.localStorage.getItem("enhanced-earth-path-done") === "1";
     setPathGate(done ? "hide" : "show");
+    if (window.matchMedia("(min-width: 821px)").matches) {
+      setShowBuilders(true);
+      setShowQuests(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -383,7 +387,7 @@ export function EarthApp() {
     }] : []),
     ...(world?.characters ?? []).filter((character) => !character.example).map((character) => ({
       id: character.id,
-      name: character.guest ? `${character.name} · guest` : character.name,
+      name: character.guest && character.name !== "A guest" ? `${character.name} · guest` : character.name,
       lat: character.lat,
       lng: character.lng,
       stage: stageForPoints(0),
