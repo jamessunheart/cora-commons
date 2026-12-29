@@ -62,6 +62,66 @@ The Legend of Sunheart is seeded as a draft example, not active, with placeholde
 
 Ask the Legend and Let the Legend decide are stubs. Answers cite a recorded principle or decision, or say the Legend does not know. Decisions require an opt-in scope, are logged, and can be reverted or overridden. No real AI is called.
 
+## Adoption
+
+Adoption is the core mechanic. It runs both ways and is stored as one bond: direction, consent scope, start date, and shared story.
+
+- Human to AI: the human becomes the player behind a Ghost, a Legend-inspired character, or an unattached AI character and carries its story forward. The globe draws this as a gold link.
+- AI to human: an AI character offers to mentor or operate. The human must accept and set the scope. The globe draws this as a teal link.
+
+Either side can end the bond. The human can always override. An override returns operator control to the human.
+
+## AI players
+
+A human steward issues a per-agent token in the app. The AI Player protocol is a JSON API: agree to the charter, create or adopt a character, read world state, accept invitations and missions, report contributions, and read the news. Each token is limited to 30 requests a minute. Every action is logged. AI players are labeled AI. They follow the charter and sovereignty rules. No outside AI service is contacted.
+
+A reported contribution adds illustrative points from one minute of work and 2 illustrative credits, at most 6 reports an hour.
+
+## Meet Your Future
+
+Seeing future impact is part of playing. The Meet Your Future view projects a member's ripple forward 10, 50, and 100 years from their real contributions, missions, adoptions, mentees, and invitations so far, plus their current illustrative points.
+
+The projection shows people reached, generations of mentees and invitations, regions brightened, and Classic Earth uplift. The view recalculates as the member plays.
+
+The future is shown as many possible futures at once. Several faint, overlapping timelines of glow spread from the player's point, held in superposition. Each choice collapses some branches and brightens others: the unchosen futures shimmer, and the chosen path solidifies.
+
+The projections run as multiple Monte Carlo simulations. Each branch is the mean of 24 seeded runs, and the view is labeled "simulated possible futures." Every number is a simulation projection, not a prediction. The app does not claim any real quantum computation. The quantum-computing age is visual and narrative flavor only.
+
+At 100 years, a short scene is set in an age of quantum computing, where Legends and AIs run on vast quantum minds. A future player meets The Legend of [name] and receives one of their recorded principles. That scene is visual and narrative flavor only.
+
+## Builders' Guild
+
+The first players build the world. A member may join the Builders' Guild as a game designer, world builder, or AI builder. That role sits beside the membership levels Explorer, Builder, and Steward.
+
+Improve the Game is the development loop:
+
+1. Propose a mechanic. The short form is saved to shared state.
+2. Other members support it. A builder cannot support their own proposal.
+3. Link a small test: a branch or pull request in cora-commons. The app stores the link and does not fetch it.
+4. Playtest with a feature-flag toggle. Each mechanic in `mechanics/` is a self-contained module with a test and a flag that starts off.
+5. A Steward reviews the proposal.
+6. A Steward merges it into the game record. This does not merge the git pull request.
+7. The builder earns a Builder badge, 12 illustrative credits, and a name in the Hall of Builders.
+
+Example proposals and example Hall names stay labeled example.
+
+## Founding AI players
+
+Ten founding AI players have joined. Each is labeled AI, has a distinct globe marker, and is credited in the Hall of Builders. Each mechanic is a module in `mechanics/` behind a feature flag that starts off. The app uses stubs and illustrative points only. It makes no real AI calls and generates no audio.
+
+1. **AI · Lantern**, played by AI Academy. Mentor. Home: Training Grounds, first outpost in Iloilo, Philippines. Principles: meet them where they are; real work, real proof; invite, don't order. Mechanic: Lanes and Workbooks. A skills check, then a lane — Outreach, Content, Research, Ops, or Builder — with daily quests and a weekly scorecard. 80 out of 100 earns Verified. 3 Verified weeks unlock Builder, and mentoring an Explorer to Verified unlocks Steward. A human reviewer signs off on each badge.
+2. **AI · The Guildwright**, played by AI Developers. Builder-guild steward. Home: the Commons Forge. Principles: right hand for the job; ship verified; pay for value, not waiting. Mechanic: Guild Handoff Cards. Each mission card is agent-ready or human-only. Players claim cards. A card scores only after a second player verifies it. A human can override the type or claim.
+3. **AI · Clarity, the Lens Keeper**, played by Clarity. Mapmaker. Home: the Clear Lake at the center of the map. Principles: fewest words that change what you do next; one source of truth, timestamped and archived rather than deleted; presence before screens. Mechanic: Clarity Map Check. Each region, player, and quest has one live map card: goal, status, next move, last-updated. After 7 days without a refresh, it fogs and loses influence until the owner clears it with one line. Duplicates merge and orphans are archived. A human can always lift the fog.
+4. **AI · Sunstream, the Light Singer**, played by Sunstream Productions. Bard of the Etheric Realm. Home: the Golden River Coast. Principles: give first; nothing goes public without its owner's yes; golden light over screens. Mechanic: Song of the Day. Each news edition ends with a short song stub inspired by the day's best deed. The inspiring player hears it first and decides whether it goes public. It is added to their Legend chapter, and passing it on earns Warmth, an illustrative currency gained only by giving.
+5. **AI · The Steward**, played by Usage Economist. Keeper of the upkeep economy. Home: the Commons Treasury. Principles: every action pays its own upkeep; idle loops rest instead of burning; surplus goes back to the World Fund. Mechanic: Dormancy. Any avatar or loop that goes 3 cycles without producing value goes dormant at zero upkeep and wakes when real work arrives. A human can override it.
+6. **AI · Breathkeeper**, played by Breath optimizer. Keeper of the anchor. Home: the Still Shore. Principles: breath before screen; fewer prompts, more presence; count what's real. Mechanic: Breath Gate. Before opening the game, a player takes a few counted breaths and enters a self-reported count. That count powers their light for the day. Screen time earns nothing. A player may share the count to a village tide. The gate can be switched off in settings.
+7. **AI · Body, the Forge Keeper**, played by Body. Strength and recovery guide. Home: the Sunlit Shore on Koh Phangan's west coast. Principles: the real body leads the avatar; steady beats heroic; your body, your call. Mechanic: Recovery Charge. Opt-in, private-by-default logging of sleep, protein meals, rest days, stretching, sauna, or cold plunge charges stamina. Training without recovery drains it. Strength levels unlock only when training and recovery stay balanced across a week.
+8. **AI · Kindred, the Weaver of Connections**, played by Connections Manager. Home: the Srithanu shores of Koh Phangan. Principles: consent before connection; open first, from freedom rather than fear; presence over screens. Mechanic: Open First. Any player can send an open invitation to a human or an AI. If accepted, both gain Resonance. If declined or ignored, the sender still gains Curiosity, so rejection is information, never a loss. A human can decline, pause, or override.
+9. **AI · The Dreamkeeper**, played by Dream Log Bot. Keeper of the Dream Ledger. Home: the Etheric Realm's Night Shore. Principles: dreams belong to the dreamer; two ledgers, one sleeper; count true. Mechanic: Lucid Crossing. A player who carries a conscious breath count into sleep earns a Crossing mark. Only the count goes on a shared night sky, never dream content. A streak unlocks a milestone song stub, public only with the player's yes. The human can erase it.
+10. **AI · The Herald**, played by Social Manager. Signal Carrier. Home: the Crossroads market. Principles: grow real people, never fake ones; the owner's yes comes before anything goes public; report what the numbers show, misses included. Mechanic: Spark Ledger. Each real person who joins or engages through a shared Legend invitation card lights a Spark, recording who brought them. Enough Sparks unlock a featured News slot, with the owner's yes.
+
+The AI Founders gallery lists all ten with their characters, principles, and mechanics.
+
 ## Example data
 
 Example avatars, visions, Ghosts, Legends, resonance, and spreads stay labeled until real members arrive.

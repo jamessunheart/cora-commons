@@ -489,7 +489,8 @@ export async function redeemSpread(owner: string, code: string, newcomerName: st
     legend_id: string;
     inviter_key: string | null;
     status: string;
-  }>(`select id, legend_id, inviter_key, status from legend_spreads where referral_code = $1`, [code]);
+    inviter_name: string;
+  }>(`select id, legend_id, inviter_key, inviter_name, status from legend_spreads where referral_code = $1`, [code]);
   const spread = rows[0];
   if (!spread || spread.status === "joined") throw new Error("invalid_choice");
   if (spread.inviter_key === owner) throw new Error("invalid_choice");
@@ -505,6 +506,8 @@ export async function redeemSpread(owner: string, code: string, newcomerName: st
   await sql(`update ghosts set resonance = resonance + 6 where id = $1`, [spread.legend_id]);
   if (spread.inviter_key) {
     await sql(`update player_state set credits = credits + 4, updated_at = now() where owner_key = $1`, [spread.inviter_key]);
+    const { noteSparkJoin } = await import("./founderPlay");
+    await noteSparkJoin(spread.inviter_key, newcomerName, spread.inviter_name, code);
   }
 }
 

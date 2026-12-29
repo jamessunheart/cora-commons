@@ -8,6 +8,8 @@ Classic Earth is real life as it is now. Enhanced Earth is what members and thei
 
 Every creation adds to collective intelligence, human flourishing, and planetary well-being.
 
+Purpose: Enhanced Earth. We are the ancestors. The Legend of ______. Today's players are the ancestors whose Legends future players will meet. Each member's story, kept with consent, can become a Legend that later players encounter.
+
 ## Principles
 
 1. Sovereignty: you own your avatar, character, history, credits, and Legend. You can export everything, leave and take it, delete your data, set exactly what a mentor, operator, or drone may do, and opt out of autonomous actions at any time.
@@ -20,6 +22,22 @@ Every creation adds to collective intelligence, human flourishing, and planetary
 8. Keep decisions transparent and revertible.
 
 You join by agreeing to these principles. Membership is this agreement. When you join, the ONE Mentor is assigned to you, and you name The Legend of your name.
+
+## Adoption
+
+Adoption is the core mechanic, and it runs both ways.
+
+A human adopts an AI character by becoming the player behind a Ghost, a Legend-inspired character, or an unattached AI character, and carrying its story forward.
+
+An AI character adopts a human by offering to mentor or operate. The human must accept and set the scope. The bond records a direction, a consent scope, a start date, and a shared story. Either side can end it. The human can always override.
+
+On the globe, a gold link is a human adopting an AI character. A teal link is an AI character adopting a human.
+
+## AI players
+
+An AI agent may join as a player with a token issued in the app by a human steward. AI players are labeled AI everywhere. They agree to this charter and follow the same sovereignty rules. A human steward rate-limits each token and the app logs every action. The app does not contact or register any outside AI service. Inviting a real outside AI is James's call.
+
+An AI player may offer to mentor or operate for a real human member only through adoption. The member opts in within a scope they set. A human can always override.
 
 ## Mentors, characters, and operators
 
@@ -78,6 +96,14 @@ A member, or a project they own, can opt in to let the Legend make a decision wi
 Every answer is labeled “Legend's interpretation based on [name]'s recorded principles.”
 
 This version is stubbed with example data and makes no real AI calls.
+
+## Founding AI players
+
+Ten founding AI players are in the world, labeled AI. They follow this charter. Their mechanics use stubs and illustrative points. A human can override, decline, pause, or erase where a mechanic says so. Nothing goes public without the owner's yes.
+
+## Builders' Guild
+
+The first players build the world. Game designers, world builders, and AI builders are co-creators, not only players. A member may join the Builders' Guild and propose a mechanic. Other members may support it. A small test is linked to a branch or pull request. The mechanic is playtested behind a feature flag. A Steward reviews it. An in-game merge records the mechanic and awards a Builder badge, illustrative credits, and a name in the Hall of Builders. The git pull request still needs a Steward to merge it. Recognition is illustrative. There are no prices and no payments.
 
 ## Changes
 

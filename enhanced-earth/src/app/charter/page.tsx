@@ -21,6 +21,14 @@ export default function CharterPage() {
         The Legend of each member is their personal story inside it.
         Every creation adds to collective intelligence, human flourishing, and planetary well-being.
       </p>
+      <p>
+        Enhanced Earth. We are the ancestors. The Legend of ______.
+        Today's players are the ancestors whose Legends future players will meet.
+      </p>
+      <p>
+        The first players build the world. Game designers, world builders, and AI builders are co-creators.
+        A Steward reviews a proposed mechanic before it is merged into the game record.
+      </p>
       <p>You join by agreeing to these principles. Your avatar represents you. When you join, you name The Legend of your name.</p>
       <ul>
         {PRINCIPLES.map((principle) => (

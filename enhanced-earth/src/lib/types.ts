@@ -36,6 +36,7 @@ export type PlayerAvatar = {
   memberId: string;
   characterName: string | null;
   characterRole: string | null;
+  ai: boolean;
 };
 
 export type WorldMember = {
@@ -50,6 +51,7 @@ export type WorldMember = {
   points: number;
   mentorId: string;
   example: boolean;
+  ai: boolean;
 };
 
 export type WorldVision = {
@@ -328,4 +330,85 @@ export type WorldSnapshot = {
     overridden: boolean;
   }[];
   decisionScope: { scope: string; projectName: string | null; optedIn: boolean } | null;
+  adoptions: {
+    id: string;
+    direction: "human_to_ai" | "ai_to_human";
+    humanName: string;
+    aiName: string;
+    aiKind: string;
+    role: "story" | "mentor" | "operator";
+    scope: string;
+    status: "offered" | "active" | "ended";
+    story: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    overridden: boolean;
+    example: boolean;
+    mine: boolean;
+    fromLat: number;
+    fromLng: number;
+    toLat: number;
+    toLng: number;
+  }[];
+  aiPlayers: {
+    id: string;
+    name: string;
+    label: string;
+    regionName: string;
+    lat: number;
+    lng: number;
+    characterName: string | null;
+    example: boolean;
+    founding?: boolean;
+    playedBy?: string;
+    role?: string;
+    principles?: string[];
+    mechanic?: string;
+    summary?: string;
+    flag?: string;
+    marker?: string;
+    color?: number;
+  }[];
+  founding: {
+    lightReach: number;
+    breathGateOpen: boolean;
+    dormant: boolean;
+    warmth: number;
+    curiosity: number;
+    resonance: number;
+    songStub: string | null;
+    publicSong: string | null;
+    featuredNews: boolean;
+    sparkCount: number;
+    sparkReport: string;
+    mine: Record<string, Record<string, unknown>> | null;
+    shared: { id: string; flag: string; mine: boolean; payload: Record<string, unknown> }[];
+  };
+  aiTokens: { id: string; agentName: string; createdAt: string; revoked: boolean }[];
+  aiActions: { action: string; detail: string; createdAt: string }[];
+  issuedToken: string | null;
+  builders: {
+    guildRole: string | null;
+    guildRoleLabel: string | null;
+    builderBadge: boolean;
+    canReview: boolean;
+    mergeCredits: number;
+    flags: Record<string, boolean>;
+    mechanics: { id: string; flag: string; title: string; summary: string; enabled: boolean }[];
+    proposals: {
+      id: string;
+      authorName: string;
+      title: string;
+      summary: string;
+      status: string;
+      supportCount: number;
+      supportedByMe: boolean;
+      mine: boolean;
+      testLink: string | null;
+      featureFlag: string | null;
+      reviewNote: string | null;
+      example: boolean;
+    }[];
+    hall: { id: string; builderName: string; mechanicTitle: string; credits: number; example: boolean }[];
+  };
 };

@@ -4,10 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "local": "npm install && env -u DATABASE_URL next dev --hostname 127.0.0.1 --port 43123",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/simulation.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/simulation.test.ts src/lib/builders.test.ts src/lib/founders.test.ts mechanics/*/mechanic.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",

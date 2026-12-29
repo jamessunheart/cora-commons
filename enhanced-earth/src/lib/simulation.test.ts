@@ -32,6 +32,13 @@ import {
   narrateLegendDescent,
   spreadLabel,
   storyArcFrom,
+  adoptionCanActivate,
+  adoptionLinkColor,
+  adoptionStory,
+  aiDisplayName,
+  nextRateWindow,
+  futureImpact,
+  simulatedFutures,
 } from "./simulation.ts";
 
 test("stages rise with illustrative points", () => {
@@ -256,6 +263,71 @@ test("the story arc ends toward an optional Legacy Legend", () => {
   });
   assert.equal(arc[0]?.title, "The Legend of River");
   assert.match(arc.at(-1)?.events[0]?.summary ?? "", /optional/);
+});
+
+test("adoption links use gold when a human adopts and teal when an AI adopts", () => {
+  assert.equal(adoptionLinkColor("human_to_ai"), 0xf0c36a);
+  assert.equal(adoptionLinkColor("ai_to_human"), 0x7ee0d2);
+  assert.equal(aiDisplayName("Nia"), "AI · Nia");
+  assert.match(adoptionStory({
+    direction: "ai_to_human",
+    humanName: "River",
+    aiName: "Sable",
+    role: "mentor",
+    scope: "Guide the next small step",
+  }), /human set the scope/);
+  assert.equal(adoptionCanActivate({
+    direction: "ai_to_human",
+    status: "offered",
+    humanAccepted: false,
+    scope: "Guide the next small step",
+  }), false);
+  assert.equal(adoptionCanActivate({
+    direction: "ai_to_human",
+    status: "offered",
+    humanAccepted: true,
+    scope: "Guide the next small step",
+  }), true);
+});
+
+test("an AI player token is rate limited inside its window", () => {
+  const first = nextRateWindow(1_000, null, 0, 2, 60_000);
+  assert.equal(first.allowed, true);
+  const second = nextRateWindow(1_100, first.windowStart, first.hits, 2, 60_000);
+  assert.equal(second.allowed, true);
+  const third = nextRateWindow(1_200, second.windowStart, second.hits, 2, 60_000);
+  assert.equal(third.allowed, false);
+  const later = nextRateWindow(70_000, second.windowStart, second.hits, 2, 60_000);
+  assert.equal(later.allowed, true);
+});
+
+test("future impact grows with years and stays a labeled projection", () => {
+  const seed = { contributions: 2, missions: 1, adoptions: 1, mentees: 1, invitations: 1, points: 30 };
+  const near = futureImpact(seed, 10);
+  const far = futureImpact(seed, 100);
+  assert.equal(near.projection, true);
+  assert.equal(far.projection, true);
+  assert.ok(far.peopleReached > near.peopleReached);
+  assert.ok(far.generations >= near.generations);
+  const empty = futureImpact({ contributions: 0, missions: 0, adoptions: 0, mentees: 0, invitations: 0, points: 0 }, 50);
+  assert.equal(empty.peopleReached, 0);
+  const more = futureImpact({ ...seed, missions: 3 }, 10);
+  assert.ok(more.peopleReached > near.peopleReached);
+});
+
+test("simulated possible futures keep several branches and brighten the latest choice", () => {
+  const seed = { contributions: 2, missions: 1, adoptions: 0, mentees: 0, invitations: 0, points: 40 };
+  const quiet = simulatedFutures(seed, 50, "contribution-report");
+  const mission = simulatedFutures({ ...seed, missions: 3 }, 50, "mission");
+  assert.equal(quiet.label, "simulated possible futures");
+  assert.equal(quiet.quantumClaim, false);
+  assert.equal(quiet.branches.length, 5);
+  assert.ok(quiet.branches.some((branch) => branch.chosen && branch.id === "tend"));
+  assert.ok(mission.branches.some((branch) => branch.chosen && branch.id === "mission"));
+  const quietMission = quiet.branches.find((branch) => branch.id === "mission");
+  const chosenMission = mission.branches.find((branch) => branch.id === "mission");
+  assert.ok((chosenMission?.weight ?? 0) > (quietMission?.weight ?? 0));
+  assert.ok(mission.branches.some((branch) => branch.collapsed));
 });
 
 test("an AI character story names its home as a label", () => {

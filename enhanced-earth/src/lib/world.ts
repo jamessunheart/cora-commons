@@ -72,6 +72,16 @@ import {
   setDecisionScope,
 } from "./legendWorld";
 import { REGIONS } from "./game";
+import {
+  listAdoptions,
+  listAiPlayers,
+  offerExampleAdoption,
+  recordHumanAdoption,
+  seedExampleAdoption,
+} from "./adoption";
+import { listAiActions, listAiTokens } from "./aiPlayers";
+import { buildersWorld } from "./builders";
+import { foundingPlay, playerDormant } from "./founderPlay";
 import type {
   BondView,
   CharacterView,
@@ -114,6 +124,7 @@ type StateRow = {
   consent_missions: boolean;
   legend_guide: string | null;
   legend_name: string | null;
+  player_kind: string;
 };
 
 type HistoryRow = {
@@ -129,7 +140,7 @@ const STATE_COLUMNS = `intro_seen, agreed_at, avatar_name, region_id, contributi
   play_for_me, last_tick_at, membership_level, operator_on, operator_choice, upkeep_paid,
   member_id, mentor_id, offers_mentor, character_name, character_role, operator_mode,
   operator_feedback, honest_contributions, consent_mentor, consent_operator, consent_drone,
-  consent_autonomous, consent_missions, legend_guide, legend_name`;
+  consent_autonomous, consent_missions, legend_guide, legend_name, player_kind`;
 
 function levelOf(value: string): LevelId {
   return isLevelId(value) ? value : "explorer";
@@ -323,7 +334,8 @@ function toAvatar(row: StateRow, mentorIds: string[] = [row.mentor_id || ONE_MEN
     characterRole: row.character_role,
     operatorMode: resolveOperatorMode(memberTrust(row), row.operator_mode),
     operatorTrust: memberTrust(row),
-    operatorName: "Example operator",
+    operatorName: row.player_kind === "ai" ? "AI player" : "Example operator",
+    ai: row.player_kind === "ai",
   };
 }
 
@@ -337,6 +349,10 @@ export async function advancePlayer(owner: string, noteAway: boolean) {
   const last = new Date(row.last_tick_at).getTime();
   const elapsed = Math.max(0, (Date.now() - last) / 1000);
   const earned = workYield(elapsed, row.membership_level, row.operator_on);
+  if (await playerDormant(owner)) {
+    await sql(`update player_state set last_tick_at = now(), updated_at = now() where owner_key = $1`, [owner]);
+    return { row: await ensurePlayer(owner), earned: null };
+  }
   if (earned.pointsEarned <= 0) return { row, earned: null };
 
   const nextPoints = row.points + earned.pointsNet;
@@ -452,6 +468,7 @@ async function listMembers(): Promise<WorldMember[]> {
       points: avatar.points,
       mentorId: avatar.mentorId,
       example: false,
+      ai: row.player_kind === "ai",
     });
   }
   return members;
@@ -473,6 +490,7 @@ function exampleMembers(): WorldMember[] {
       points: avatar.points,
       mentorId: EXAMPLE_BONDS.find((bond) => bond.menteeId === avatar.id)?.mentorId ?? ONE_MENTOR_ID,
       example: true,
+      ai: false,
     }];
   });
 }
@@ -679,12 +697,12 @@ async function charactersFor(viewer: PlayerAvatar | null): Promise<CharacterView
       name: row.character_name,
       role,
       level: characterLevel(row.membership_level, row.points),
-      story: characterStory({
+      story: `${row.player_kind === "ai" ? "AI player. " : ""}${characterStory({
         name: row.character_name,
         role,
         levelId: row.membership_level,
         points: row.points,
-      }),
+      })}`,
       home: AI_CHARACTER_HOME,
       example: false,
       mine: viewer?.memberId === row.member_id,
@@ -963,6 +981,24 @@ async function attachLegendWorld(owner: string | null, row: StateRow | null) {
       principles: LEGENDS.find((legend) => legend.id === ghost.id)?.principles ?? [],
       resonanceMap: resonanceMapFor(ghost.id, extras.resonanceRows),
     })),
+    ...(await attachAdoptionWorld(owner, row)),
+    builders: await buildersWorld(owner),
+    founding: await foundingPlay(owner),
+  };
+}
+
+async function attachAdoptionWorld(owner: string | null, row: StateRow | null) {
+  await seedExampleAdoption();
+  if (owner && row?.avatar_name && row.player_kind !== "ai") {
+    await offerExampleAdoption(owner);
+  }
+  const human = !owner || row?.player_kind !== "ai";
+  return {
+    adoptions: await listAdoptions(owner),
+    aiPlayers: await listAiPlayers(),
+    aiTokens: owner && human ? await listAiTokens(owner) : [],
+    aiActions: owner && human ? await listAiActions(owner) : [],
+    issuedToken: null as string | null,
   };
 }
 
@@ -1043,7 +1079,8 @@ export async function adoptGhost(owner: string, ghostId: string) {
     attached_owner: string | null;
     inspired_by: string | null;
     kind: string;
-  }>(`select id, name, role, credits, points, attached_owner, inspired_by, kind from ghosts where id = $1`, [ghostId]);
+    region_id: string;
+  }>(`select id, name, role, credits, points, attached_owner, inspired_by, kind, region_id from ghosts where id = $1`, [ghostId]);
   const ghost = ghosts[0];
   if (!ghost || ghost.attached_owner) throw new Error("invalid_choice");
   await addFund(ghost.points, 0, ghost.credits);
@@ -1063,6 +1100,37 @@ export async function adoptGhost(owner: string, ghostId: string) {
     `You adopted ${ghost.name}.${inspired} What it earned before you arrived went to the World Fund. You start fresh.`,
     0,
   );
+  await recordHumanAdoption(owner, {
+    id: ghost.id,
+    name: ghost.name,
+    kind: ghost.kind,
+    regionId: ghost.region_id,
+  });
+}
+
+export async function reportContribution(owner: string, contribution: string, note: string) {
+  const row = await ensurePlayer(owner);
+  if (!row.agreed_at) throw new Error("need_agreement");
+  if (!row.avatar_name) throw new Error("no_avatar");
+  const focus = contributionById(contribution);
+  if (!focus) throw new Error("invalid_choice");
+  const recent = await sql<{ n: string }>(
+    `select count(*)::text as n from player_history
+     where owner_key = $1 and kind = 'contribution-report' and created_at > now() - interval '1 hour'`,
+    [owner],
+  );
+  if (Number(recent[0]?.n ?? 0) >= 6) throw new Error("invalid_choice");
+  const earned = workYield(60, levelOf(row.membership_level), false);
+  await sql(
+    `update player_state
+     set points = points + $2, credits = credits + $3, contribution = $4,
+         honest_contributions = honest_contributions + 1, updated_at = now()
+     where owner_key = $1`,
+    [owner, earned.pointsNet, 2, contribution],
+  );
+  const who = row.player_kind === "ai" ? `AI · ${row.avatar_name}` : row.avatar_name;
+  await addHistory(owner, "contribution-report", `${who} reported ${focus.label.toLowerCase()}: ${note}`, earned.pointsNet);
+  await addEvent(who, "contribution", `${who} contributed ${focus.label.toLowerCase()}.`, earned.pointsNet);
 }
 
 export async function setConsent(owner: string, scope: ConsentScope) {
@@ -1106,6 +1174,11 @@ export async function deleteMember(owner: string) {
   await sql(`delete from vision_supports where owner_key = $1`, [owner]);
   await sql(`delete from visions where owner_key = $1`, [owner]);
   await sql(`delete from operator_log where owner_key = $1`, [owner]);
+  await sql(
+    `update adoptions set status = 'ended', ended_at = now(), ended_by = 'human'
+     where (human_owner = $1 or ai_owner = $1) and status <> 'ended'`,
+    [owner],
+  );
   await sql(
     `update player_state
      set avatar_name = null, character_name = null, character_role = null, region_id = null,

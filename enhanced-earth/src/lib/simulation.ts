@@ -658,3 +658,233 @@ export function storyArcFrom(input: {
   });
   return arc;
 }
+
+export const AI_RATE_LIMIT = 30;
+export const AI_RATE_WINDOW_MS = 60_000;
+
+export type AdoptionDirection = "human_to_ai" | "ai_to_human";
+export type AdoptionRole = "story" | "mentor" | "operator";
+export type AdoptionStatus = "offered" | "active" | "ended";
+
+export function isAdoptionDirection(value: string): value is AdoptionDirection {
+  return value === "human_to_ai" || value === "ai_to_human";
+}
+
+export function isAdoptionRole(value: string): value is AdoptionRole {
+  return value === "story" || value === "mentor" || value === "operator";
+}
+
+/** Gold when a human adopts an AI character. Teal when an AI character adopts a human. */
+export function adoptionLinkColor(direction: AdoptionDirection): number {
+  return direction === "human_to_ai" ? 0xf0c36a : 0x7ee0d2;
+}
+
+export function aiDisplayName(name: string): string {
+  const trimmed = name.trim();
+  return trimmed.startsWith("AI · ") ? trimmed : `AI · ${trimmed}`;
+}
+
+export function adoptionStory(input: {
+  direction: AdoptionDirection;
+  humanName: string;
+  aiName: string;
+  role: AdoptionRole;
+  scope: string;
+}): string {
+  if (input.direction === "human_to_ai") {
+    return `${input.humanName} adopted ${input.aiName} and carries its story forward. Scope: ${input.scope}.`;
+  }
+  const work = input.role === "operator" ? "operate" : "mentor";
+  return `${input.aiName} offered to ${work} for ${input.humanName}. The human set the scope: ${input.scope}.`;
+}
+
+export function adoptionCanActivate(input: {
+  direction: AdoptionDirection;
+  status: AdoptionStatus;
+  humanAccepted: boolean;
+  scope: string;
+}): boolean {
+  if (input.status !== "offered" && input.status !== "active") return false;
+  if (input.scope.trim().length < 3) return false;
+  if (input.direction === "ai_to_human") return input.humanAccepted;
+  return true;
+}
+
+export type FutureSeed = {
+  contributions: number;
+  missions: number;
+  adoptions: number;
+  mentees: number;
+  invitations: number;
+  points: number;
+};
+
+export type FutureHorizon = {
+  years: 10 | 50 | 100;
+  peopleReached: number;
+  generations: number;
+  regionsBrightened: number;
+  classicUplift: number;
+  projection: true;
+};
+
+/** Simulation projection only. Not a prediction. */
+export function futureImpact(seed: FutureSeed, years: 10 | 50 | 100): FutureHorizon {
+  const contributions = Math.max(0, seed.contributions) + Math.floor(Math.max(0, seed.points) / 30);
+  const missions = Math.max(0, seed.missions);
+  const adoptions = Math.max(0, seed.adoptions);
+  const mentees = Math.max(0, seed.mentees);
+  const invitations = Math.max(0, seed.invitations);
+  const acts = contributions + missions + adoptions + mentees + invitations;
+  if (acts === 0) {
+    return { years, peopleReached: 0, generations: 0, regionsBrightened: 0, classicUplift: 0, projection: true };
+  }
+  const generations = Math.max(1, Math.min(Math.floor(years / 8), 1 + mentees + invitations));
+  const peopleReached = Math.round(
+    (contributions * 3 + missions * 8 + adoptions * 6 + invitations * 5 + mentees * 4) * generations * (years / 10),
+  );
+  const regionsBrightened = Math.min(24, 1 + missions + Math.floor(contributions / 3) + invitations);
+  const classicUplift = Math.min(100, Math.round(regionsBrightened * 2 + peopleReached / Math.max(years, 1)));
+  return { years, peopleReached, generations, regionsBrightened, classicUplift, projection: true };
+}
+
+export type FutureBranch = {
+  id: string;
+  name: string;
+  weight: number;
+  collapsed: boolean;
+  chosen: boolean;
+  peopleReached: number;
+  glow: number;
+  hue: number;
+  dLat: number;
+  dLng: number;
+};
+
+export type SimulatedFutures = {
+  label: "simulated possible futures";
+  quantumClaim: false;
+  years: number;
+  branches: FutureBranch[];
+  chosen: FutureHorizon;
+  lowPeople: number;
+  highPeople: number;
+};
+
+const FUTURE_BRANCHES = [
+  { id: "tend", name: "Quiet tending", kind: "contribution", hue: 42, dLat: 1.4, dLng: -1.8 },
+  { id: "mission", name: "Mission path", kind: "mission", hue: 28, dLat: -1.6, dLng: 1.2 },
+  { id: "adopt", name: "Adoption path", kind: "adopt", hue: 268, dLat: 0.8, dLng: 2.1 },
+  { id: "mentor", name: "Mentoring line", kind: "mentor", hue: 168, dLat: -0.6, dLng: -2.2 },
+  { id: "invite", name: "Invitation path", kind: "invite", hue: 198, dLat: 2.0, dLng: 0.4 },
+] as const;
+
+function choiceBranch(latestChoice: string): string {
+  if (latestChoice.includes("mission")) return "mission";
+  if (latestChoice.includes("adopt") || latestChoice.includes("ghost")) return "adopt";
+  if (latestChoice.includes("mentor")) return "mentor";
+  if (latestChoice.includes("spread") || latestChoice.includes("invite") || latestChoice.includes("principle")) return "invite";
+  return "tend";
+}
+
+function mulberry32(seed: number) {
+  let state = seed | 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let next = Math.imul(state ^ (state >>> 15), 1 | state);
+    next = (next + Math.imul(next ^ (next >>> 7), 61 | next)) ^ next;
+    return ((next ^ (next >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seedHash(seed: FutureSeed, years: number, salt: number): number {
+  return (
+    seed.contributions * 73856093 ^
+    seed.missions * 19349663 ^
+    seed.adoptions * 83492791 ^
+    seed.mentees * 417293 ^
+    seed.invitations * 12289 ^
+    seed.points * 97 ^
+    years * 13 ^
+    salt
+  );
+}
+
+/** Several Monte Carlo runs. Labeled simulated possible futures. Not quantum computation. */
+export function simulatedFutures(seed: FutureSeed, years: number, latestChoice: string): SimulatedFutures {
+  const horizon: 10 | 50 | 100 = years >= 100 ? 100 : years >= 50 ? 50 : 10;
+  const chosenId = choiceBranch(latestChoice);
+  const weights = FUTURE_BRANCHES.map((branch) => {
+    const count =
+      branch.id === "tend" ? seed.contributions + Math.floor(seed.points / 30)
+      : branch.id === "mission" ? seed.missions
+      : branch.id === "adopt" ? seed.adoptions
+      : branch.id === "mentor" ? seed.mentees
+      : seed.invitations;
+    const boost = branch.id === chosenId ? 2 : 0;
+    return Math.max(0.04, count + boost + 0.2);
+  });
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const branches: FutureBranch[] = FUTURE_BRANCHES.map((branch, index) => {
+    const rand = mulberry32(seedHash(seed, years, index + 1));
+    let people = 0;
+    const runs = 24;
+    for (let run = 0; run < runs; run += 1) {
+      const jittered: FutureSeed = {
+        contributions: Math.max(0, Math.round(seed.contributions * (0.8 + rand() * 0.5))),
+        missions: Math.max(0, seed.missions + (rand() > 0.72 ? 1 : 0)),
+        adoptions: seed.adoptions,
+        mentees: seed.mentees,
+        invitations: seed.invitations,
+        points: Math.max(0, Math.round(seed.points * (0.85 + rand() * 0.3))),
+      };
+      people += futureImpact(jittered, horizon).peopleReached;
+    }
+    const weight = weights[index] / total;
+    const mean = Math.round(people / runs);
+    return {
+      id: branch.id,
+      name: branch.name,
+      weight,
+      collapsed: weight < 0.12 && branch.id !== chosenId,
+      chosen: branch.id === chosenId,
+      peopleReached: mean,
+      glow: futureGlowSpread(years, mean) * (branch.id === chosenId ? 1 : 0.45),
+      hue: branch.hue,
+      dLat: branch.dLat,
+      dLng: branch.dLng,
+    };
+  });
+  const chosenBranch = branches.find((branch) => branch.chosen) ?? branches[0];
+  const chosenBase = futureImpact(seed, horizon);
+  const people = branches.map((branch) => branch.peopleReached);
+  return {
+    label: "simulated possible futures",
+    quantumClaim: false,
+    years,
+    branches,
+    chosen: { ...chosenBase, peopleReached: chosenBranch.peopleReached },
+    lowPeople: Math.min(...people),
+    highPeople: Math.max(...people),
+  };
+}
+
+export function futureGlowSpread(years: number, peopleReached: number): number {
+  const yearPart = Math.min(1, Math.max(0, years) / 100);
+  const reachPart = Math.min(1, Math.max(0, peopleReached) / 400);
+  return Math.min(1, 0.12 + yearPart * 0.62 + reachPart * 0.26);
+}
+
+export function nextRateWindow(
+  now: number,
+  windowStart: number | null,
+  hits: number,
+  limit = AI_RATE_LIMIT,
+  windowMs = AI_RATE_WINDOW_MS,
+): { allowed: boolean; windowStart: number; hits: number } {
+  if (windowStart === null || now - windowStart >= windowMs) {
+    return { allowed: true, windowStart: now, hits: 1 };
+  }
+  if (hits >= limit) return { allowed: false, windowStart, hits };
+  return { allowed: true, windowStart, hits: hits + 1 };
+}

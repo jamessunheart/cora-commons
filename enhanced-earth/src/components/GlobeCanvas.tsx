@@ -57,6 +57,11 @@ type Props = {
   ghosts?: GlobeCharacter[];
   threads?: { fromLat: number; fromLng: number; toLat: number; toLng: number }[];
   spreads?: { fromLat: number; fromLng: number; toLat: number; toLng: number; label: string }[];
+  adoptions?: { fromLat: number; fromLng: number; toLat: number; toLng: number; direction: "human_to_ai" | "ai_to_human"; label: string }[];
+  aiPlayers?: { id: string; name: string; lat: number; lng: number; marker?: string; color?: number }[];
+  lightReach?: number;
+  futureBranches?: { id: string; glow: number; hue: number; dLat: number; dLng: number; chosen: boolean; collapsed: boolean }[];
+  hallGlow?: boolean;
   onSelect: (id: string | null) => void;
 };
 
@@ -94,6 +99,55 @@ function makeGlowTexture() {
   const texture = new THREE.CanvasTexture(canvas);
   texture.needsUpdate = true;
   return texture;
+}
+
+function wrapLng(lng: number) {
+  let value = lng;
+  while (value > 180) value -= 360;
+  while (value < -180) value += 360;
+  return value;
+}
+
+function paintFutureTimelines(
+  canvas: HTMLCanvasElement,
+  player: NonNullable<GlobePlayer>,
+  branches: NonNullable<Props["futureBranches"]>,
+  elapsed: number,
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const paint = (x: number, y: number, radius: number, hue: number, alpha: number) => {
+    const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    gradient.addColorStop(0, `hsla(${hue}, 95%, 78%, ${alpha})`);
+    gradient.addColorStop(0.35, `hsla(${hue}, 90%, 62%, ${alpha * 0.4})`);
+    gradient.addColorStop(1, `hsla(${hue}, 80%, 50%, 0)`);
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    if (x < radius) paint(x + canvas.width, y, radius, hue, alpha);
+    else if (x > canvas.width - radius) paint(x - canvas.width, y, radius, hue, alpha);
+  };
+
+  for (const [index, branch] of branches.entries()) {
+    const shimmer = branch.chosen ? 1 : 0.38 + 0.62 * (0.5 + 0.5 * Math.sin(elapsed * 2.6 + index * 1.7));
+    const magnitude = Math.hypot(branch.dLat, branch.dLng) || 1;
+    const dirLat = branch.dLat / magnitude;
+    const dirLng = branch.dLng / magnitude;
+    const reach = 12 + branch.glow * 28;
+    const steps = 14;
+    const baseAlpha = branch.collapsed ? 0.07 : branch.chosen ? 0.62 : 0.2;
+    for (let step = 0; step <= steps; step += 1) {
+      const t = step / steps;
+      const lat = Math.max(-78, Math.min(78, player.lat + dirLat * reach * t));
+      const lng = wrapLng(player.lng + dirLng * reach * t);
+      const x = ((lng + 180) / 360) * canvas.width;
+      const y = ((90 - lat) / 180) * canvas.height;
+      const radius = (branch.chosen ? 9 : 6) + (8 + branch.glow * 16) * (0.4 + t * 0.8);
+      const alpha = baseAlpha * shimmer * (0.7 + 0.3 * (1 - t));
+      paint(x, y, radius, branch.hue, alpha);
+    }
+  }
 }
 
 function paintGlow(
@@ -171,14 +225,19 @@ export function GlobeCanvas({
   ghosts = [],
   threads = [],
   spreads = [],
+  adoptions = [],
+  aiPlayers = [],
+  futureBranches = [],
+  hallGlow = false,
+  lightReach = 1,
   onSelect,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({
-    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, onSelect,
+    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, onSelect,
   });
   stateRef.current = {
-    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, onSelect,
+    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, onSelect,
   };
 
   useEffect(() => {
@@ -428,6 +487,11 @@ export function GlobeCanvas({
     const spreadGroup = new THREE.Group();
     scene.add(spreadGroup);
     const spreadLabels: HTMLDivElement[] = [];
+    const adoptionGroup = new THREE.Group();
+    scene.add(adoptionGroup);
+    const aiRoot = new THREE.Group();
+    scene.add(aiRoot);
+    const aiLabels: HTMLDivElement[] = [];
 
     scene.add(new THREE.AmbientLight(0x9eb6d4, 0.55));
     const sun = new THREE.DirectionalLight(0xfff1d2, 1.35);
@@ -762,10 +826,25 @@ export function GlobeCanvas({
       aurora.rotation.z = elapsed * 0.05;
       ether.rotation.y = elapsed * 0.02;
 
-      const glowKey = `${shownSpread.toFixed(3)}:${state.player?.points ?? 0}:${state.visions.length}:${state.heat.map((spot) => spot.need.toFixed(2)).join(",")}`;
+      const futureKey = state.futureBranches.map((branch) => `${branch.id}:${branch.glow.toFixed(2)}:${branch.chosen ? 1 : 0}`).join("|");
+      const glowKey = `${shownSpread.toFixed(3)}:${state.player?.points ?? 0}:${state.visions.length}:${state.heat.map((spot) => spot.need.toFixed(2)).join(",")}:${futureKey}:${state.hallGlow ? 1 : 0}:${state.lightReach.toFixed(2)}:${state.futureBranches.length ? elapsed.toFixed(1) : ""}`;
       if (glowKey !== lastGlowKey) {
-        paintGlow(glowCanvas, shownSpread, state.player, state.visions);
+        paintGlow(glowCanvas, shownSpread * (0.35 + 0.65 * state.lightReach), state.player, state.visions);
         const ctx = glowCanvas.getContext("2d");
+        if (ctx && state.hallGlow && state.layer !== "classic") {
+          const x = ((99.4 + 180) / 360) * glowCanvas.width;
+          const y = ((90 - 10.4) / 180) * glowCanvas.height;
+          const gradient = ctx.createRadialGradient(x, y, 0, x, y, 36);
+          gradient.addColorStop(0, "rgba(255, 214, 120, 0.85)");
+          gradient.addColorStop(1, "rgba(255, 196, 80, 0)");
+          ctx.fillStyle = gradient;
+          ctx.beginPath();
+          ctx.arc(x, y, 36, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (state.player && state.futureBranches.length > 0 && state.layer !== "classic") {
+          paintFutureTimelines(glowCanvas, state.player, state.futureBranches, elapsed);
+        }
         if (ctx) {
           for (const spot of state.heat) {
             const x = ((spot.lng + 180) / 360) * glowCanvas.width;
@@ -872,6 +951,86 @@ export function GlobeCanvas({
         }
         spreadGroup.userData.key = spreadKey;
       }
+
+      const adoptionKey = `${state.layer}:${state.adoptions.map((line) => `${line.direction}:${line.fromLat}:${line.toLat}`).join("|")}`;
+      if (adoptionGroup.userData.key !== adoptionKey) {
+        clearGroup(adoptionGroup);
+        if (state.layer !== "classic") {
+          for (const line of state.adoptions.slice(0, 12)) {
+            const start = latLngToVector3(line.fromLat, line.fromLng, 1.05);
+            const end = latLngToVector3(line.toLat, line.toLng, 1.05);
+            const mid = start.clone().add(end).normalize().multiplyScalar(1.26);
+            const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+            adoptionGroup.add(new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints(curve.getPoints(32)),
+              new THREE.LineBasicMaterial({
+                color: line.direction === "human_to_ai" ? 0xf0c36a : 0x7ee0d2,
+                transparent: true,
+                opacity: 0.88,
+              }),
+            ));
+          }
+        }
+        adoptionGroup.userData.key = adoptionKey;
+      }
+
+      const aiKey = `${state.layer}:${state.aiPlayers.map((player) => `${player.id}:${player.marker ?? ""}`).join("|")}`;
+      if (aiRoot.userData.key !== aiKey) {
+        clearGroup(aiRoot);
+        for (const label of aiLabels) label.remove();
+        aiLabels.length = 0;
+        if (state.layer !== "classic") {
+          for (const player of state.aiPlayers) {
+            const group = new THREE.Group();
+            const pos = latLngToVector3(player.lat, player.lng, 1.045);
+            group.position.copy(pos);
+            group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
+            const color = player.color ?? 0xb9a6ff;
+            const geometry =
+              player.marker === "anvil" || player.marker === "treasury" ? new THREE.BoxGeometry(0.04, 0.04, 0.04)
+              : player.marker === "lens" || player.marker === "weave" ? new THREE.TorusGeometry(0.024, 0.008, 8, 16)
+              : player.marker === "song" ? new THREE.TetrahedronGeometry(0.03, 0)
+              : player.marker === "herald" ? new THREE.CylinderGeometry(0.012, 0.02, 0.05, 8)
+              : player.marker === "breath" ? new THREE.SphereGeometry(0.024, 12, 12)
+              : player.marker === "forge" ? new THREE.ConeGeometry(0.022, 0.05, 6)
+              : player.marker === "dream" ? new THREE.IcosahedronGeometry(0.026, 0)
+              : new THREE.OctahedronGeometry(0.028, 0);
+            const mark = new THREE.Mesh(
+              geometry,
+              new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }),
+            );
+            mark.position.y = 0.03;
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.034, 0.044, 4),
+              new THREE.MeshBasicMaterial({ color: 0xd7c8ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+            );
+            ring.rotation.x = Math.PI / 2;
+            group.add(mark, ring);
+            aiRoot.add(group);
+            const label = document.createElement("div");
+            label.className = "globe-label ai";
+            label.textContent = player.name.startsWith("AI") ? player.name : `AI · ${player.name}`;
+            label.dataset.lat = String(player.lat);
+            label.dataset.lng = String(player.lng);
+            labelLayer.appendChild(label);
+            aiLabels.push(label);
+          }
+        }
+        aiRoot.userData.key = aiKey;
+      }
+      for (const label of aiLabels) {
+        const lat = Number(label.dataset.lat);
+        const lng = Number(label.dataset.lng);
+        const point = latLngToVector3(lat, lng, 1.1);
+        const facing = point.clone().normalize().dot(camera.position.clone().normalize());
+        if (facing < 0.1 || state.layer === "classic") {
+          label.style.opacity = "0";
+        } else {
+          const projected = point.project(camera);
+          label.style.opacity = "1";
+          label.style.transform = `translate(${(projected.x * 0.5 + 0.5) * root.clientWidth}px, ${(-projected.y * 0.5 + 0.5) * root.clientHeight}px) translate(-50%, -180%)`;
+        }
+      }
       for (const label of spreadLabels) {
         const lat = Number(label.dataset.lat);
         const lng = Number(label.dataset.lng);
@@ -949,7 +1108,10 @@ export function GlobeCanvas({
       clearGroup(droneGroup);
       clearGroup(threadGroup);
       clearGroup(spreadGroup);
+      clearGroup(adoptionGroup);
+      clearGroup(aiRoot);
       for (const label of spreadLabels) label.remove();
+      for (const label of aiLabels) label.remove();
       labelLayer.remove();
       root.removeChild(renderer.domElement);
     };

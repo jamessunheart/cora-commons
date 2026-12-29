@@ -45,6 +45,21 @@ import {
   takeOverNode,
   updateAvatar,
 } from "@/lib/world";
+import { acceptAdoption, endAdoption } from "@/lib/adoption";
+import { issueAiToken, revokeAiToken } from "@/lib/aiPlayers";
+import {
+  joinGuild,
+  linkMechanicTest,
+  mergeMechanic,
+  proposeMechanic,
+  reviewMechanic,
+  setMechanicFlag,
+  startMechanicPlaytest,
+  submitMechanicReview,
+  supportMechanic,
+} from "@/lib/builders";
+import { cleanMechanicLink, cleanMechanicSummary, cleanMechanicTitle } from "@/lib/builderRules";
+import { applyFounderAction } from "@/lib/founderPlay";
 import { cleanLegendName, cleanShortText } from "@/lib/simulation";
 
 export const dynamic = "force-dynamic";
@@ -99,8 +114,26 @@ export async function POST(request: Request) {
       await agreeCharter(owner);
     } else if (action === "adopt") {
       const ghostId = typeof body.ghostId === "string" ? body.ghostId : "";
-      if (!ghostId) return json({ error: "Choose a Ghost or Legend to adopt." }, 400);
+      if (!ghostId) return json({ error: "Choose a Ghost, Legend, or AI character to adopt." }, 400);
       await adoptGhost(owner, ghostId);
+    } else if (action === "adoption-accept") {
+      const adoptionId = typeof body.adoptionId === "string" ? body.adoptionId : "";
+      const scope = typeof body.scope === "string" ? body.scope : "";
+      if (!adoptionId || !scope) return json({ error: "Accept the offer and set the scope." }, 400);
+      await acceptAdoption(owner, adoptionId, scope);
+    } else if (action === "adoption-end" || action === "adoption-override") {
+      const adoptionId = typeof body.adoptionId === "string" ? body.adoptionId : "";
+      if (!adoptionId) return json({ error: "Choose an adoption to end." }, 400);
+      await endAdoption(owner, adoptionId, action === "adoption-override");
+    } else if (action === "ai-token-issue") {
+      const agentName = typeof body.agentName === "string" ? body.agentName : "";
+      const issued = await issueAiToken(owner, agentName);
+      const snapshot = await loadWorld(owner, false);
+      return json({ ...snapshot, issuedToken: issued.token });
+    } else if (action === "ai-token-revoke") {
+      const tokenId = typeof body.tokenId === "string" ? body.tokenId : "";
+      if (!tokenId) return json({ error: "Choose a token to revoke." }, 400);
+      await revokeAiToken(owner, tokenId);
     } else if (action === "name-legend") {
       const legendName = typeof body.legendName === "string" ? cleanLegendName(body.legendName) : null;
       if (!legendName) return json({ error: "Name your Legend, as in The Legend of River." }, 400);
@@ -208,6 +241,12 @@ export async function POST(request: Request) {
       const world = await loadWorld(owner, false);
       if (!legendId || !world.avatar) return json({ error: "Place your avatar before creating a Legend's Invitation." }, 400);
       await createSpreadInvite(owner, legendId, world.avatar.name, world.avatar.regionId);
+    } else if (action === "spark-engage") {
+      const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+      const world = await loadWorld(owner, false);
+      if (!code || !world.avatar) return json({ error: "Join with an avatar before an invitation can land." }, 400);
+      const { noteSparkEngage } = await import("@/lib/founderPlay");
+      await noteSparkEngage(owner, code, world.avatar.name);
     } else if (action === "spread-redeem") {
       const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
       const world = await loadWorld(owner, false);
@@ -276,6 +315,47 @@ export async function POST(request: Request) {
       const visionId = typeof body.visionId === "string" ? body.visionId : "";
       if (!visionId || visionId.length > 40) return json({ error: "Choose a vision." }, 400);
       await supportVision(owner, visionId);
+    } else if (action === "guild-join") {
+      const role = typeof body.role === "string" ? body.role : "";
+      await joinGuild(owner, role);
+    } else if (action === "mechanic-propose") {
+      const title = typeof body.title === "string" ? cleanMechanicTitle(body.title) : null;
+      const summary = typeof body.summary === "string" ? cleanMechanicSummary(body.summary) : null;
+      const flag = typeof body.flag === "string" && body.flag ? body.flag : null;
+      if (!title || !summary) return json({ error: "Give the mechanic a short title and a short summary." }, 400);
+      await proposeMechanic(owner, title, summary, flag);
+    } else if (action === "mechanic-support") {
+      const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
+      if (!proposalId) return json({ error: "Choose a mechanic to support." }, 400);
+      await supportMechanic(owner, proposalId);
+    } else if (action === "mechanic-test") {
+      const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
+      const link = typeof body.link === "string" ? cleanMechanicLink(body.link) : null;
+      if (!proposalId || !link) return json({ error: "Link a cora-commons branch or pull request." }, 400);
+      await linkMechanicTest(owner, proposalId, link);
+    } else if (action === "mechanic-playtest") {
+      const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
+      if (!proposalId) return json({ error: "Choose a mechanic to playtest." }, 400);
+      await startMechanicPlaytest(owner, proposalId);
+    } else if (action === "mechanic-flag") {
+      const flag = typeof body.flag === "string" ? body.flag : "";
+      if (!flag || typeof body.enabled !== "boolean") return json({ error: "Choose a feature flag to toggle." }, 400);
+      await setMechanicFlag(owner, flag, body.enabled);
+    } else if (action === "mechanic-submit") {
+      const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
+      if (!proposalId) return json({ error: "Choose a mechanic to send for review." }, 400);
+      await submitMechanicReview(owner, proposalId);
+    } else if (action === "mechanic-review") {
+      const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
+      const note = typeof body.note === "string" ? cleanShortText(body.note, 3, 180) : null;
+      if (!proposalId || typeof body.approve !== "boolean") return json({ error: "Approve or decline the mechanic." }, 400);
+      await reviewMechanic(owner, proposalId, body.approve, note);
+    } else if (action === "mechanic-merge") {
+      const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
+      if (!proposalId) return json({ error: "Choose an approved mechanic to merge." }, 400);
+      await mergeMechanic(owner, proposalId);
+    } else if (action.startsWith("lanes-") || action.startsWith("handoff-") || action.startsWith("map-") || action.startsWith("song-") || action.startsWith("dormancy-") || action.startsWith("breath-") || action.startsWith("recovery-") || action.startsWith("open-") || action.startsWith("crossing-") || action.startsWith("spark-")) {
+      await applyFounderAction(owner, action, body);
     } else {
       return json({ error: "Unknown action." }, 400);
     }
@@ -293,7 +373,9 @@ export async function POST(request: Request) {
     if (message === "no_consent") return json({ error: "This stays an invitation until you allow it." }, 400);
     if (message === "need_consent") return json({ error: "A Legacy Covenant needs your own explicit consent and at least three principles." }, 400);
     if (message === "invalid_choice") return json({ error: "That choice is not available." }, 400);
-    if (message === "need_steward") return json({ error: "Operator mode opens at Steward." }, 400);
+    if (message === "need_steward") return json({ error: "Steward review and merge open at Steward." }, 400);
+    if (message === "need_guild") return json({ error: "Join the Builders' Guild before proposing a mechanic." }, 400);
+    if (message === "flag_off") return json({ error: "Turn that mechanic's feature flag on to playtest it." }, 400);
     if (message === "need_builder") return json({ error: "That tool opens at Builder." }, 400);
     if (message === "need_mentor") return json({ error: "Offer to mentor before checking a mentee." }, 400);
     if (message === "path_open") return json({ error: "Finish this level's milestones with your mentor first." }, 400);

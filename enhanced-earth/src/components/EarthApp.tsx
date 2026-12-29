@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GlobeCanvas, type GlobeLayer } from "@/components/GlobeCanvas";
 import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById } from "@/lib/game";
-import { lapseView, LEVELS, PILLARS, stageForPoints, workYield } from "@/lib/simulation";
+import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoints, workYield } from "@/lib/simulation";
+import { builderRibbonOn, hallGlowOn } from "@/lib/mechanics";
+import { FoundersGallery } from "@/components/FoundersGallery";
 import { readAgreement, saveAgreement } from "@/lib/agreement";
 import type { WorldSnapshot } from "@/lib/types";
 
@@ -18,7 +20,7 @@ const PRINCIPLES = [
   "Keep decisions transparent and revertible.",
 ];
 
-const STEPS = ["Join", "My Legend", "Character", "Avatar", "AI", "Mentor", "Vision", "World", "News", "Sovereignty"] as const;
+const STEPS = ["Join", "My Legend", "Character", "Adopt", "Avatar", "AI", "AI Founders", "Mentor", "Vision", "World", "Improve the Game", "Meet Your Future", "News", "Sovereignty"] as const;
 type Step = (typeof STEPS)[number];
 
 const EMPTY_FUND = { points: 0, credits: 0, operatorPoints: 0 };
@@ -64,6 +66,16 @@ export function EarthApp() {
   const [spreadLegendId, setSpreadLegendId] = useState("legend-tesla");
   const [legendDraft, setLegendDraft] = useState("");
   const [copied, setCopied] = useState(false);
+  const [agentName, setAgentName] = useState("Visiting AI");
+  const [issuedToken, setIssuedToken] = useState("");
+  const [adoptScope, setAdoptScope] = useState("Guide the next small step");
+  const [futureYears, setFutureYears] = useState(10);
+  const [guildRole, setGuildRole] = useState("designer");
+  const [mechanicTitle, setMechanicTitle] = useState("");
+  const [mechanicSummary, setMechanicSummary] = useState("");
+  const [mechanicFlag, setMechanicFlag] = useState("hall-glow");
+  const [mechanicLink, setMechanicLink] = useState("");
+  const [reviewNote, setReviewNote] = useState("");
   const snapshotAt = useRef(Date.now());
   const lapseFrame = useRef(0);
 
@@ -77,6 +89,7 @@ export function EarthApp() {
     if (!response.ok) throw new Error(data.error || "Could not reach the shared world.");
     snapshotAt.current = Date.now();
     setWorld(data);
+    if (data.issuedToken) setIssuedToken(data.issuedToken);
     setError("");
     return data;
   }
@@ -100,6 +113,8 @@ export function EarthApp() {
           setStep("World");
           setPanelOpen(wide);
           flyTo(data.avatar.lat, data.avatar.lng);
+          const pending = code || window.localStorage.getItem("enhanced-earth-invite");
+          if (pending) void act({ action: "spark-engage", code: pending });
         } else if (data.characterName) {
           setStep("Avatar");
           setPanelOpen(true);
@@ -151,6 +166,23 @@ export function EarthApp() {
   const selectedRegion = selectedExample ? regionById(selectedExample.regionId) : null;
   const selectedFocus = selectedExample ? contributionById(selectedExample.contribution) : null;
   const oneMentor = world?.mentors.find((mentor) => mentor.id === "one-mentor");
+  const futureSeed = useMemo(() => {
+    const history = world?.history ?? [];
+    return {
+      contributions: history.filter((item) => item.kind === "contribution" || item.kind === "contribution-report" || item.pointsDelta > 0).length,
+      missions: history.filter((item) => item.kind === "mission").length,
+      adoptions: (world?.adoptions ?? []).filter((item) => item.mine && item.status === "active" && !item.example).length,
+      mentees: world?.mentees.length ?? 0,
+      invitations: (world?.spreads ?? []).filter((item) => !item.example && item.inviterName === world?.avatar?.name).length
+        + (world?.principleInvites ?? []).filter((item) => item.status === "completed" || item.status === "accepted").length,
+      points: live?.points ?? world?.avatar?.points ?? 0,
+    };
+  }, [world, live?.points]);
+  const futures = useMemo(
+    () => simulatedFutures(futureSeed, futureYears, world?.history[0]?.kind ?? "contribution"),
+    [futureSeed, futureYears, world?.history],
+  );
+  const futurePrinciple = (world?.covenant?.mine ? world.covenant.principles : []).find((principle) => principle.trim() && !principle.toLowerCase().includes("placeholder")) ?? null;
 
   function flyTo(lat: number, lng: number) {
     setFocus({ lat, lng, nonce: Date.now() });
@@ -200,11 +232,12 @@ export function EarthApp() {
   const unlocked = (item: Step) => {
     if (item === "Join" || item === "News") return true;
     if (!world?.agreedAt) return false;
-    if (item === "Sovereignty" || item === "My Legend") return true;
+    if (item === "Sovereignty" || item === "My Legend" || item === "Improve the Game" || item === "AI Founders") return true;
     if (!world.legendName) return false;
-    if (item === "Character") return true;
+    if (item === "Character" || item === "Adopt") return true;
     if (!world.characterName) return false;
     if (item === "Avatar") return true;
+    if (item === "Meet Your Future") return Boolean(world.avatar);
     return Boolean(world.avatar);
   };
 
@@ -279,6 +312,25 @@ export function EarthApp() {
           toLng: line.toLng,
           label: line.label,
         }))}
+        adoptions={(world?.adoptions ?? []).filter((item) => item.status === "active").map((item) => ({
+          fromLat: item.fromLat,
+          fromLng: item.fromLng,
+          toLat: item.toLat,
+          toLng: item.toLng,
+          direction: item.direction,
+          label: item.story,
+        }))}
+        aiPlayers={(world?.aiPlayers ?? []).map((player) => ({
+          id: player.id,
+          name: player.label,
+          lat: player.lat,
+          lng: player.lng,
+          marker: player.marker,
+          color: player.color,
+        }))}
+        lightReach={world?.founding?.lightReach ?? 1}
+        futureBranches={step === "Meet Your Future" ? futures.branches : []}
+        hallGlow={hallGlowOn(world?.builders?.flags ?? {})}
         onSelect={(id) => {
           setSelectedId(id);
           if (id === "player" && live) flyTo(live.lat, live.lng);
@@ -292,6 +344,10 @@ export function EarthApp() {
         <div>
           <p className="eyebrow">The shared game</p>
           <h1>One World</h1>
+          {builderRibbonOn(world?.builders?.flags ?? {}) && (
+            <p className="fine">Builders' Guild · The first players build the world.</p>
+          )}
+          {world?.builders?.builderBadge && <p className="fine">Builder badge</p>}
         </div>
         <div className="top-actions">
           <div className="layer-toggle" role="group" aria-label="Earth layer">
@@ -397,7 +453,10 @@ export function EarthApp() {
               type="button"
               className={step === item ? "active" : ""}
               disabled={!unlocked(item)}
-              onClick={() => setStep(item)}
+              onClick={() => {
+                setStep(item);
+                if (item === "Meet Your Future" && live) flyTo(live.lat, live.lng);
+              }}
             >
               {item}
             </button>
@@ -411,6 +470,7 @@ export function EarthApp() {
             <p className="lede">
               Membership is this agreement. When you join, the ONE Mentor is assigned to you. Its home is FullPotential.com. No email and no personal record.
             </p>
+            <p className="guild-invite">The first players build the world. Game designers, world builders, and AI builders are co-creators.</p>
             <ul className="principles">
               {PRINCIPLES.map((principle) => <li key={principle}>{principle}</li>)}
             </ul>
@@ -428,7 +488,7 @@ export function EarthApp() {
                   if (!data) setStep("My Legend");
                 }}
               >
-                I agree
+                Become a Legend the future is meeting.
               </button>
             )}
           </div>
@@ -472,7 +532,7 @@ export function EarthApp() {
             {!world?.characterName && (
               <div className="history">
                 <h3>Or adopt a Ghost</h3>
-                <p className="fine">Ghosts have no player attached. Legends are Ghosts inspired by people who lived long ago. They are not those people.</p>
+                <p className="fine">Adoption runs both ways. A human can become the player behind a Ghost, a Legend-inspired character, or an AI character. Open Adopt to see offers the other way.</p>
                 {(world?.ghosts ?? []).filter((ghost) => !ghost.attached).map((ghost) => (
                   <article key={ghost.id} className="mentor-card">
                     <p className="eyebrow">{ghost.kind === "legend" ? "Legend" : "Ghost"}</p>
@@ -487,6 +547,76 @@ export function EarthApp() {
               </div>
             )}
           </form>
+        )}
+
+        {step === "Adopt" && (
+          <div className="stack">
+            <p className="eyebrow">Adoption</p>
+            <h2>Adoption runs both ways</h2>
+            <p className="lede">A human can adopt an AI character and carry its story forward. An AI character can offer to mentor or operate for a human. The human must accept and set the scope. Either side can end the bond, and the human can always override.</p>
+            <p className="fine"><span className="adopt-gold">Gold links</span> are a human adopting an AI character. <span className="adopt-teal">Teal links</span> are an AI character adopting a human.</p>
+            {!world?.characterName && (
+              <div className="gallery">
+                <h3>Adopt a character</h3>
+                {(world?.ghosts ?? []).filter((ghost) => !ghost.attached).map((ghost) => (
+                  <article key={ghost.id} className="mentor-card">
+                    <p className="eyebrow">{ghost.kind === "legend" ? "Legend-inspired" : ghost.id.startsWith("char-") ? "AI character" : "Ghost"}</p>
+                    <h3>{ghost.name}</h3>
+                    <p className="fine">{ghost.label}</p>
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "adopt", ghostId: ghost.id }, "Avatar")}>
+                      Adopt and carry the story
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+            <div className="gallery">
+              <h3>Offers to you</h3>
+              <label>
+                Scope you set
+                <input value={adoptScope} onChange={(event) => setAdoptScope(event.target.value)} maxLength={120} />
+              </label>
+              {(world?.adoptions ?? []).filter((item) => item.mine && item.status === "offered").map((item) => (
+                <article key={item.id} className="mentor-card">
+                  <p className="eyebrow">{item.example ? "Example offer" : "AI offer"} · {item.role}</p>
+                  <h3>{item.aiName.startsWith("AI") ? item.aiName : `AI · ${item.aiName}`}</h3>
+                  <p>{item.story}</p>
+                  <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "adoption-accept", adoptionId: item.id, scope: adoptScope })}>
+                    Accept and set this scope
+                  </button>
+                  <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: "adoption-end", adoptionId: item.id })}>
+                    Decline
+                  </button>
+                </article>
+              ))}
+              {(world?.adoptions ?? []).filter((item) => item.mine && item.status === "offered").length === 0 && (
+                <p className="fine">No open offers. An AI player can offer to mentor or operate after a human steward issues its token.</p>
+              )}
+            </div>
+            <div className="gallery">
+              <h3>Adoption bonds</h3>
+              {(world?.adoptions ?? []).filter((item) => item.status === "active").map((item) => (
+                <article key={item.id} className="mentor-card">
+                  <p className={item.direction === "human_to_ai" ? "eyebrow adopt-gold" : "eyebrow adopt-teal"}>
+                    {item.direction === "human_to_ai" ? "Human adopted AI" : "AI adopted human"}
+                    {item.example ? " · example" : ""}
+                  </p>
+                  <h3>{item.aiName}</h3>
+                  <p>{item.story}</p>
+                  <p className="fine">Scope: {item.scope}{item.startedAt ? ` · started ${item.startedAt.slice(0, 10)}` : ""}</p>
+                  {item.mine && !item.example && (
+                    <>
+                      <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: "adoption-end", adoptionId: item.id })}>End adoption</button>
+                      <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: "adoption-override", adoptionId: item.id })}>Human override</button>
+                    </>
+                  )}
+                  {item.mine && item.example && item.humanName !== "Example member" && (
+                    <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: "adoption-end", adoptionId: item.id })}>End adoption</button>
+                  )}
+                </article>
+              ))}
+            </div>
+          </div>
         )}
 
         {step === "Avatar" && (
@@ -771,12 +901,42 @@ export function EarthApp() {
               />
             )}
             <div className="gallery">
+              <h3>AI Players</h3>
+              <p className="fine">AI players are labeled AI. A human steward issues each token. The app does not contact outside AI services.</p>
+              {(world?.aiPlayers ?? []).map((player) => (
+                <article key={player.id} className="mentor-card">
+                  <p className="eyebrow">{player.example ? "AI player · example" : "AI player"}</p>
+                  <h3>{player.label}</h3>
+                  <p className="fine">{player.regionName}{player.characterName ? ` · ${player.characterName}` : ""}</p>
+                </article>
+              ))}
+              <label>
+                AI agent name
+                <input value={agentName} onChange={(event) => setAgentName(event.target.value)} maxLength={40} />
+              </label>
+              <button type="button" className="choice" disabled={busy || !world?.agreedAt} onClick={() => act({ action: "ai-token-issue", agentName })}>
+                Issue an AI player token
+              </button>
+              {issuedToken && <p className="fine">Copy this token now. It is shown once. <code>{issuedToken}</code></p>}
+              {(world?.aiTokens ?? []).map((token) => (
+                <p key={token.id} className="fine">
+                  {token.agentName} · {token.revoked ? "revoked" : "active"}
+                  {!token.revoked && (
+                    <button type="button" className="text-button" onClick={() => act({ action: "ai-token-revoke", tokenId: token.id })}>Revoke</button>
+                  )}
+                </p>
+              ))}
+              {(world?.aiActions ?? []).slice(0, 6).map((item) => (
+                <p key={`${item.createdAt}-${item.action}`} className="fine">{item.action} · {item.detail}</p>
+              ))}
+            </div>
+            <div className="gallery">
               <h3>AI Characters</h3>
               <p className="fine">Home: FullPotential.AI. Example characters are labeled.</p>
               {(world?.characters ?? []).map((character) => (
                 <article key={character.id} className="mentor-card">
-                  <p className="eyebrow">{character.example ? "Example character" : character.mine ? "Your character" : "Member character"}</p>
-                  <h3>{character.name}</h3>
+                  <p className="eyebrow">{character.example ? "Example character" : character.mine ? "Your character" : "Member character"}{character.story.startsWith("AI player.") ? " · AI" : ""}</p>
+                  <h3>{character.story.startsWith("AI player.") ? `AI · ${character.name}` : character.name}</h3>
                   <p className="fine">{character.role} · {character.level}</p>
                   <p>{character.story}</p>
                 </article>
@@ -880,6 +1040,164 @@ export function EarthApp() {
           </div>
         )}
 
+        {step === "Improve the Game" && (
+          <div className="stack">
+            <p className="eyebrow">Builders' Guild</p>
+            <h2>Improve the Game</h2>
+            <p className="guild-invite">The first players build the world.</p>
+            <p className="lede">Game designers, world builders, and AI builders are co-creators. Propose a mechanic, gather support, link a small test, playtest it behind a feature flag, then ask a Steward to review and merge.</p>
+            <p className="fine">The in-game Merge records the mechanic in the shared world and awards recognition. It does not merge a git pull request. A Steward still merges the real branch in the repo.</p>
+            {world?.builders?.builderBadge && <p className="fine">Builder badge · your name can enter the Hall of Builders.</p>}
+            {world?.builders?.guildRoleLabel ? (
+              <p>Your guild role: {world.builders.guildRoleLabel}</p>
+            ) : (
+              <form
+                className="stack"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void act({ action: "guild-join", role: guildRole });
+                }}
+              >
+                <label>
+                  Join the Builders' Guild
+                  <select value={guildRole} onChange={(event) => setGuildRole(event.target.value)}>
+                    <option value="designer">Game designer</option>
+                    <option value="world-builder">World builder</option>
+                    <option value="ai-builder">AI builder</option>
+                  </select>
+                </label>
+                <button type="submit" className="primary" disabled={busy}>Join the Builders' Guild</button>
+              </form>
+            )}
+            <form
+              className="stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void act({ action: "mechanic-propose", title: mechanicTitle, summary: mechanicSummary, flag: mechanicFlag });
+              }}
+            >
+              <h3>Propose a mechanic</h3>
+              <label>Title<input value={mechanicTitle} onChange={(event) => setMechanicTitle(event.target.value)} maxLength={60} required /></label>
+              <label>Summary<input value={mechanicSummary} onChange={(event) => setMechanicSummary(event.target.value)} maxLength={180} required /></label>
+              <label>
+                Feature flag
+                <select value={mechanicFlag} onChange={(event) => setMechanicFlag(event.target.value)}>
+                  {(world?.builders?.mechanics ?? []).map((mechanic) => (
+                    <option key={mechanic.flag} value={mechanic.flag}>{mechanic.title}</option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" className="primary" disabled={busy || !world?.builders?.guildRole}>Save the proposal</button>
+            </form>
+            <h3>Playtest flags</h3>
+            <p className="fine">Toggle a flag to try the mechanic in this shared world. Every number stays illustrative.</p>
+            {(world?.builders?.mechanics ?? []).map((mechanic) => (
+              <button
+                key={mechanic.flag}
+                type="button"
+                className="choice"
+                disabled={busy}
+                onClick={() => act({ action: "mechanic-flag", flag: mechanic.flag, enabled: !mechanic.enabled })}
+              >
+                {mechanic.enabled ? "Turn off" : "Turn on"} · {mechanic.title}
+              </button>
+            ))}
+            <h3>Open proposals</h3>
+            {(world?.builders?.proposals ?? []).map((proposal) => (
+              <article key={proposal.id} className="mentor-card">
+                <p className="eyebrow">{proposal.example ? "Example" : proposal.status} · {proposal.supportCount} support</p>
+                <h3>{proposal.title}</h3>
+                <p>{proposal.summary}</p>
+                <p className="fine">{proposal.authorName}{proposal.featureFlag ? ` · flag ${proposal.featureFlag}` : ""}</p>
+                {proposal.testLink && <p className="fine">Test: {proposal.testLink}</p>}
+                {proposal.reviewNote && <p className="fine">Review: {proposal.reviewNote}</p>}
+                {!proposal.mine && proposal.status !== "merged" && proposal.status !== "declined" && (
+                  <button type="button" className="choice" disabled={busy || proposal.supportedByMe} onClick={() => act({ action: "mechanic-support", proposalId: proposal.id })}>
+                    {proposal.supportedByMe ? "Supported" : "Support this mechanic"}
+                  </button>
+                )}
+                {proposal.mine && !proposal.example && (
+                  <form
+                    className="stack"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void act({ action: "mechanic-test", proposalId: proposal.id, link: mechanicLink });
+                    }}
+                  >
+                    <label>Branch or PR in cora-commons<input value={mechanicLink} onChange={(event) => setMechanicLink(event.target.value)} maxLength={180} /></label>
+                    <button type="submit" className="choice" disabled={busy}>Link the test</button>
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "mechanic-playtest", proposalId: proposal.id })}>Start playtest</button>
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "mechanic-submit", proposalId: proposal.id })}>Send for steward review</button>
+                  </form>
+                )}
+                {world?.builders?.canReview && !proposal.example && proposal.status === "review" && (
+                  <div className="stack">
+                    <label>Review note<input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={180} /></label>
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "mechanic-review", proposalId: proposal.id, approve: true, note: reviewNote })}>Approve</button>
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "mechanic-review", proposalId: proposal.id, approve: false, note: reviewNote })}>Decline</button>
+                  </div>
+                )}
+                {world?.builders?.canReview && !proposal.example && proposal.status === "approved" && (
+                  <button type="button" className="primary" disabled={busy} onClick={() => act({ action: "mechanic-merge", proposalId: proposal.id })}>Merge into the game</button>
+                )}
+              </article>
+            ))}
+            {!world?.builders?.canReview && <p className="fine">Steward review and merge open at Steward.</p>}
+            <h3>Hall of Builders</h3>
+            {(world?.builders?.hall ?? []).map((entry) => (
+              <p key={entry.id} className="fine">
+                {entry.builderName} · {entry.mechanicTitle} · {entry.credits} illustrative credits{entry.example ? " · example" : ""}
+              </p>
+            ))}
+          </div>
+        )}
+
+        {step === "AI Founders" && <FoundersGallery world={world} busy={busy} act={act} />}
+
+        {step === "Meet Your Future" && (
+          <div className="stack">
+            <p className="eyebrow">Simulated possible futures</p>
+            <h2>Meet Your Future</h2>
+            <p className="lede">In an age of quantum computing, many possible futures glow at once. Each choice collapses some branches and brightens others. This is story flavor and a simulation. No real quantum computation is running.</p>
+            <p className="fine">Close the panel to see the overlapping timelines of glow spread from your point. The chosen path stays bright. The other futures shimmer.</p>
+            <label>
+              Years ahead: {futureYears}
+              <input type="range" min={0} max={100} value={futureYears} onChange={(event) => setFutureYears(Number(event.target.value))} />
+            </label>
+            <div className="stat-row">
+              <div><span>People reached</span><strong>{futures.chosen.peopleReached}</strong></div>
+              <div><span>Generations</span><strong>{futures.chosen.generations}</strong></div>
+              <div><span>Regions brightened</span><strong>{futures.chosen.regionsBrightened}</strong></div>
+            </div>
+            <p className="fine">Classic Earth uplift: {futures.chosen.classicUplift}. Range across simulated possible futures: {futures.lowPeople} to {futures.highPeople} people. Every number is a simulation projection, not a prediction.</p>
+            {futureYears >= 100 && (
+              <div className="future-scene">
+                <p className="eyebrow">A future meeting</p>
+                <p>In an age of quantum computing, a future player meets {world?.legendName ?? "The Legend of ______"}. Legends and AIs run on vast quantum minds.</p>
+                <p>{futurePrinciple ? `The future player receives the principle: ${futurePrinciple}` : "This Legend has not recorded a principle yet."}</p>
+                <p className="fine">Narrative flavor only. No real quantum computation is claimed.</p>
+              </div>
+            )}
+            <div className="gallery">
+              {futures.branches.map((branch) => (
+                <article key={branch.id} className="mentor-card">
+                  <p className="eyebrow">{branch.chosen ? "Chosen path" : branch.collapsed ? "Collapsed branch" : "Possible future"}</p>
+                  <h3>{branch.name}</h3>
+                  <p className="fine">{Math.round(branch.weight * 100)}% of the simulated possible futures · {branch.peopleReached} people</p>
+                </article>
+              ))}
+            </div>
+            {[10, 50, 100].map((years) => {
+              const horizon = futureImpact(futureSeed, years as 10 | 50 | 100);
+              return (
+                <p key={years} className="fine">
+                  {years} years: {horizon.peopleReached} people, {horizon.generations} generations, {horizon.regionsBrightened} regions, Classic Earth uplift {horizon.classicUplift}. Simulation projection, not a prediction.
+                </p>
+              );
+            })}
+          </div>
+        )}
+
         {step === "News" && (
           <div className="stack">
             <p className="eyebrow">Enhanced Earth News · example edition</p>
@@ -891,6 +1209,9 @@ export function EarthApp() {
             <ul className="milestones">{(world?.news?.rising ?? []).map((item) => <li key={item}>{item}</li>)}</ul>
             <p>Spotlight: {world?.news?.spotlight ?? "ONE Mentor"}</p>
             <p className="fine">Optimization trend: {(world?.news?.trend ?? world?.optimization.history ?? []).join(" → ")}</p>
+            {world?.founding?.publicSong && <p className="fine">{world.founding.publicSong}</p>}
+            {world?.builders?.flags?.["spark-ledger"] && <p className="fine">{world.founding.sparkReport}</p>}
+            {world?.founding?.featuredNews && <p className="fine">Featured News slot, opened with the owner's yes.</p>}
             <button type="button" className="primary" onClick={() => downloadNews(world?.news?.headline ?? "Enhanced Earth News")}>
               Download story card
             </button>
@@ -901,8 +1222,8 @@ export function EarthApp() {
         {step === "My Legend" && (
           <div className="stack">
             <p className="eyebrow">My Legend</p>
-            <h2>{world?.legendName ?? "Name your Legend"}</h2>
-            <p className="lede">One World is the shared game. The Legend of your name is your personal story inside it. The ONE Mentor helps you write the principles, mission, and voice, and keep a Decision Record over time.</p>
+            <h2 className="legend-tagline">Enhanced Earth. We are the ancestors. {world?.legendName ?? "The Legend of ______."}</h2>
+            <p className="lede">Today's players are the ancestors whose Legends future players will meet. The ONE Mentor helps you write the principles, mission, and voice, and keep a Decision Record over time.</p>
             {!world?.legendName && (
               <form
                 className="stack"
@@ -1067,6 +1388,32 @@ export function EarthApp() {
         </div>
       </section>
 
+      {world?.founding?.breathGateOpen && (
+        <div className="intro">
+          <div className="intro-card">
+            <p className="eyebrow">Breath Gate</p>
+            <h2>Breath before screen</h2>
+            <p>Take a few counted breaths. Enter the count yourself. The app does not guess it.</p>
+            <label>Self-reported breath count<input id="breath-count" type="number" min={1} max={40} defaultValue={6} /></label>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => {
+                const input = document.getElementById("breath-count") as HTMLInputElement | null;
+                void act({ action: "breath-count", count: Number(input?.value ?? 0) });
+              }}
+            >
+              Save the count and enter
+            </button>
+            <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "breath-gate", off: true })}>
+              Switch the gate off
+            </button>
+            <p className="fine">Screen time earns nothing. The longer unbroken count lets your light reach farther.</p>
+          </div>
+        </div>
+      )}
+
       {(!ready || !world?.introSeen) && (
         <div className="intro">
           <div className="intro-card">
@@ -1077,6 +1424,11 @@ export function EarthApp() {
             <p>The Legend of your name is your personal story inside it.</p>
             <p>The ONE Mentor meets you at the door.</p>
             <p className="fine">Every number in this world view is illustrative. No real AI is called.</p>
+            <p className="tagline">Enhanced Earth.</p>
+            <p className="tagline">We are the ancestors.</p>
+            <p className="tagline">The Legend of ______.</p>
+            <p className="cta">Become a Legend the future is meeting.</p>
+            <p className="guild-invite">The first players build the world.</p>
             <button type="button" className="primary" onClick={enterWorld} disabled={!ready || busy}>
               {ready ? "Enter One World" : "Opening the world…"}
             </button>
