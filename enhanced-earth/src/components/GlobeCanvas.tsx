@@ -645,7 +645,7 @@ export function GlobeCanvas({
       avatarRoot.add(group);
       hitTargets.push(hit);
       const label = document.createElement("div");
-      label.className = playerAvatar ? "globe-label player" : "globe-label";
+      label.className = playerAvatar ? "globe-label player" : id === "wayfinder" ? "globe-label wayfinder-label" : "globe-label";
       label.textContent = name;
       label.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -1423,33 +1423,68 @@ export function GlobeCanvas({
         (view.halo.material as THREE.SpriteMaterial).opacity = enhanced ? 0.95 : 0.28;
         (view.ring.material as THREE.MeshBasicMaterial).opacity = selected ? 0.9 : view.id === "player" ? 0.45 : 0;
 
-        const showLabel = view.group.visible && (selected || hoveredId === view.id || view.id === "player" || camera.position.length() < 2.15);
+        const showLabel = view.group.visible && (selected || hoveredId === view.id || view.id === "player" || view.id === "wayfinder" || camera.position.length() < 2.15);
         if (!showLabel) {
           view.label.style.opacity = "0";
+          view.label.style.visibility = "hidden";
         } else {
           const projected = view.group.position.clone().project(camera);
           const x = (projected.x * 0.5 + 0.5) * root.clientWidth;
           const y = (-projected.y * 0.5 + 0.5) * root.clientHeight;
           view.label.style.opacity = projected.z < 1 ? "1" : "0";
+          view.label.dataset.ax = String(x);
+          view.label.dataset.ay = String(y);
           view.label.style.transform = `translate(${x}px, ${y}px) translate(-50%, -140%)`;
         }
       }
 
       const rankedLabels = [
-        ...views.map((view) => view.label),
+        ...views.filter((view) => view.id === "wayfinder" || view.id === "player").map((view) => view.label),
+        ...views.filter((view) => view.id !== "wayfinder" && view.id !== "player").map((view) => view.label),
         ...hostLabels,
         ...joyLabels,
         ...parcelLabels,
         ...aiLabels,
         ...spreadLabels,
+        ...builderLabels,
+        ...questLabels,
       ];
-      const chrome = [...document.querySelectorAll(".topbar, .world-pulse, .layer-note, .meters, .panel.open, .panel-fab, .avatar-card, .parcel-disclaimer, .first-card, .intro-card")]
+      const chrome = [...document.querySelectorAll(".topbar > div, .world-pulse, .layer-note, .meters, .panel.open, .panel-fab, .avatar-card, .parcel-disclaimer, .first-card, .intro-card, .builders-feed, .quest-feed")]
         .map((node) => node.getBoundingClientRect())
         .filter((box) => box.width > 8 && box.height > 8);
       const kept: DOMRect[] = [];
       const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right - 2 && a.right > b.left + 2 && a.top < b.bottom - 2 && a.bottom > b.top + 2;
+      const placeLabel = (label: HTMLElement, x: number, y: number) => {
+        label.dataset.ax = String(x);
+        label.dataset.ay = String(y);
+        label.style.transform = `translate(${x}px, ${y}px) translate(-50%, -140%)`;
+      };
       for (const label of rankedLabels) {
-        if (label.style.opacity !== "1") continue;
+        if (label.style.opacity !== "1") {
+          label.style.visibility = "hidden";
+          continue;
+        }
+        const priority = label.classList.contains("wayfinder-label") || label.classList.contains("player");
+        if (priority && label.dataset.ax && label.dataset.ay) {
+          const originX = Number(label.dataset.ax);
+          const originY = Number(label.dataset.ay);
+          const shifts = [0, -26, 26, -52, 52, -78, 78];
+          let placed = false;
+          for (const dy of shifts) {
+            for (const dx of [0, -36, 36, -72, 72, -108, 108]) {
+              placeLabel(label, originX + dx, originY + dy);
+              const rect = label.getBoundingClientRect();
+              const inside = rect.left >= 8 && rect.right <= root.clientWidth - 8 && rect.top >= 8 && rect.bottom <= root.clientHeight - 8;
+              const blocked = chrome.some((box) => overlaps(rect, box)) || kept.some((other) => overlaps(rect, other));
+              if (inside && !blocked) {
+                placed = true;
+                break;
+              }
+            }
+            if (placed) break;
+          }
+          if (!placed) placeLabel(label, originX, originY);
+        }
         const rect = label.getBoundingClientRect();
         const offscreen = rect.left < 8 || rect.right > root.clientWidth - 8 || rect.top < 8 || rect.bottom > root.clientHeight - 8;
         const hit = offscreen || chrome.some((box) => overlaps(rect, box)) || kept.some((other) => overlaps(rect, other));

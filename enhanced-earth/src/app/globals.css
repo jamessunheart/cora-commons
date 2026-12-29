@@ -93,6 +93,12 @@ button, input, select { font: inherit; color: inherit; }
   color: #ffe7b0;
 }
 
+.globe-label.wayfinder-label {
+  z-index: 2;
+  border-color: rgba(126, 224, 210, 0.85);
+  color: #d7fff8;
+}
+
 .app.first-visit .top-actions,
 .app.first-visit .meters,
 .app.first-visit .panel-fab,
@@ -199,6 +205,20 @@ h3 { font-size: 18px; }
 
 .app.panel-open .top-actions {
   margin-right: min(396px, calc(100vw - 220px));
+}
+
+.app.panel-open .avatar-card {
+  right: min(420px, calc(100vw - 300px));
+  top: 360px;
+  max-height: min(46dvh, calc(100dvh - 380px));
+}
+
+.app:has(.avatar-card):not(.panel-open) .top-actions {
+  margin-right: 304px;
+}
+
+.app:has(.avatar-card):not(.panel-open) .builders-feed {
+  right: 312px;
 }
 
 .layer-toggle {
@@ -507,9 +527,13 @@ fieldset { border: 0; margin: 0; padding: 0; }
 .avatar-card {
   position: absolute;
   z-index: 4;
-  left: 16px;
-  bottom: 72px;
+  left: auto;
+  right: 16px;
+  top: 168px;
+  bottom: auto;
   width: min(280px, calc(100vw - 32px));
+  max-height: min(62dvh, 520px);
+  overflow: auto;
   padding: 14px;
   border-radius: 18px;
   border: 1px solid var(--line);
@@ -680,7 +704,9 @@ fieldset { border: 0; margin: 0; padding: 0; }
 
   .top-actions { align-items: flex-start; }
 
-  .app.panel-open .top-actions { margin-right: 0; }
+  .app.panel-open .top-actions,
+  .app:has(.avatar-card):not(.panel-open) .top-actions { margin-right: 0; }
+  .app:has(.avatar-card):not(.panel-open) .builders-feed { right: 12px; }
   .app.panel-open .layer-note { display: none; }
   .layer-note { display: none; }
   .world-pulse {
@@ -735,11 +761,14 @@ fieldset { border: 0; margin: 0; padding: 0; }
     z-index: 6;
   }
 
-  .avatar-card {
+  .avatar-card,
+  .app.panel-open .avatar-card {
     left: 12px;
     right: 12px;
+    top: auto;
     width: auto;
     bottom: 68px;
+    max-height: 48dvh;
   }
 
   .choice-grid { grid-template-columns: 1fr; }
@@ -749,7 +778,7 @@ fieldset { border: 0; margin: 0; padding: 0; }
   position: absolute;
   z-index: 2;
   left: 18px;
-  bottom: 18px;
+  bottom: 64px;
   display: grid;
   gap: 8px;
   width: min(280px, calc(100vw - 160px));
@@ -911,10 +940,10 @@ a.primary {
   .builder-invite-note { bottom: 68px; }
   .meters {
     left: 12px;
-    right: 12px;
-    bottom: auto;
-    top: 248px;
-    width: auto;
+    right: auto;
+    top: auto;
+    bottom: 72px;
+    width: min(230px, calc(100vw - 132px));
   }
 
   .builders-feed {
