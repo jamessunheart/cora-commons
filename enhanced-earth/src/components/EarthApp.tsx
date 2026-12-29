@@ -1,0 +1,1251 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { GlobeCanvas, type GlobeLayer } from "@/components/GlobeCanvas";
+import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById } from "@/lib/game";
+import { lapseView, LEVELS, PILLARS, stageForPoints, workYield } from "@/lib/simulation";
+import { readAgreement, saveAgreement } from "@/lib/agreement";
+import type { WorldSnapshot } from "@/lib/types";
+
+const PRINCIPLES = [
+  "Sovereignty: you own your avatar, character, history, and credits.",
+  "Create to uplift, not extract.",
+  "Be honest: no gaming or fake contributions.",
+  "Respect consent and privacy: no real personal data without permission.",
+  "Build on others' stories with respect instead of overwriting them.",
+  "Repair what you break.",
+  "Pay your avatar's upkeep so the world stays alive.",
+  "Keep decisions transparent and revertible.",
+];
+
+const STEPS = ["Join", "My Legend", "Character", "Avatar", "AI", "Mentor", "Vision", "World", "News", "Sovereignty"] as const;
+type Step = (typeof STEPS)[number];
+
+const EMPTY_FUND = { points: 0, credits: 0, operatorPoints: 0 };
+
+export function EarthApp() {
+  const [world, setWorld] = useState<WorldSnapshot | null>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [layer, setLayer] = useState<GlobeLayer>("enhanced");
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [step, setStep] = useState<Step>("Join");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ lat: number; lng: number; nonce: number } | null>(null);
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("Guide");
+  const [regionId, setRegionId] = useState("koh-phangan");
+  const [contribution, setContribution] = useState("helping");
+  const [goal, setGoal] = useState("");
+  const [visionTitle, setVisionTitle] = useState("");
+  const [pillar, setPillar] = useState("flourishing");
+  const [droneTask, setDroneTask] = useState("Help with a small task");
+  const [openTree, setOpenTree] = useState(true);
+  const [showObservers, setShowObservers] = useState(true);
+  const [optimize, setOptimize] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [lapse, setLapse] = useState(1);
+  const [lapsing, setLapsing] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [inviteCode, setInviteCode] = useState("");
+  const [authorName, setAuthorName] = useState("");
+  const [covenantPrinciples, setCovenantPrinciples] = useState(" \n \n ");
+  const [mission, setMission] = useState("");
+  const [voice, setVoice] = useState("");
+  const [boundaries, setBoundaries] = useState("");
+  const [stewards, setStewards] = useState("");
+  const [covenantConsent, setCovenantConsent] = useState(false);
+  const [situation, setSituation] = useState("");
+  const [decisionSituation, setDecisionSituation] = useState("");
+  const [decisionTaken, setDecisionTaken] = useState("");
+  const [decisionReason, setDecisionReason] = useState("");
+  const [decideScope, setDecideScope] = useState("this project");
+  const [decideQuestion, setDecideQuestion] = useState("");
+  const [spreadLegendId, setSpreadLegendId] = useState("legend-tesla");
+  const [legendDraft, setLegendDraft] = useState("");
+  const [copied, setCopied] = useState(false);
+  const snapshotAt = useRef(Date.now());
+  const lapseFrame = useRef(0);
+
+  async function refresh(action?: Record<string, unknown>) {
+    const response = await fetch(action ? "/api/state" : "/api/world", {
+      method: action ? "POST" : "GET",
+      headers: action ? { "content-type": "application/json" } : undefined,
+      body: action ? JSON.stringify(action) : undefined,
+    });
+    const data = (await response.json()) as WorldSnapshot & { error?: string };
+    if (!response.ok) throw new Error(data.error || "Could not reach the shared world.");
+    snapshotAt.current = Date.now();
+    setWorld(data);
+    setError("");
+    return data;
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("invite");
+    if (code) {
+      setInviteCode(code);
+      window.localStorage.setItem("enhanced-earth-invite", code);
+    } else {
+      setInviteCode(window.localStorage.getItem("enhanced-earth-invite") ?? "");
+    }
+    const local = readAgreement();
+    refresh()
+      .then((data) => {
+        const wide = window.matchMedia("(min-width: 821px)").matches;
+        if (data.avatar) {
+          setRegionId(data.avatar.regionId);
+          setContribution(data.avatar.contribution);
+          setStep("World");
+          setPanelOpen(wide);
+          flyTo(data.avatar.lat, data.avatar.lng);
+        } else if (data.characterName) {
+          setStep("Avatar");
+          setPanelOpen(true);
+        } else if (data.agreedAt || local) {
+          setStep(data.legendName ? "Character" : "My Legend");
+          setPanelOpen(true);
+        } else {
+          flyTo(9.7319, 100.0136);
+        }
+        setReady(true);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Could not load One World.");
+        setReady(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!world?.avatar?.playForMe) return;
+    const timer = window.setInterval(() => {
+      refresh({ action: "tick" }).catch(() => undefined);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [world?.avatar?.playForMe]);
+
+  const live = useMemo(() => {
+    const avatar = world?.avatar;
+    if (!avatar) return null;
+    if (!avatar.playForMe) return avatar;
+    const elapsed = Math.max(0, (now - snapshotAt.current) / 1000);
+    const earned = workYield(elapsed, avatar.levelId, avatar.operatorOn);
+    const points = avatar.points + earned.pointsNet;
+    return { ...avatar, points, stage: stageForPoints(points) };
+  }, [world?.avatar, now]);
+
+  const inputs = {
+    realPoints: (world?.realPoints ?? 0) + (live && world?.avatar ? live.points - world.avatar.points : 0),
+    visionSupport: world?.visionSupport ?? 0,
+    realMembers: world?.realMembers ?? 0,
+  };
+  const view = lapseView(inputs, lapse, layer);
+
+  const selectedExample = EXAMPLE_AVATARS.find((avatar) => avatar.id === selectedId) ?? null;
+  const selectedRegion = selectedExample ? regionById(selectedExample.regionId) : null;
+  const selectedFocus = selectedExample ? contributionById(selectedExample.contribution) : null;
+  const oneMentor = world?.mentors.find((mentor) => mentor.id === "one-mentor");
+
+  function flyTo(lat: number, lng: number) {
+    setFocus({ lat, lng, nonce: Date.now() });
+  }
+
+  function startLapse() {
+    window.cancelAnimationFrame(lapseFrame.current);
+    setLapsing(true);
+    setLapse(0.08);
+    const started = performance.now();
+    const stepFrame = (time: number) => {
+      const t = Math.min(1, (time - started) / 12000);
+      setLapse(0.08 + (1 - Math.pow(1 - t, 3)) * 0.92);
+      if (t < 1) lapseFrame.current = requestAnimationFrame(stepFrame);
+      else setLapsing(false);
+    };
+    lapseFrame.current = requestAnimationFrame(stepFrame);
+  }
+
+  async function act(action: Record<string, unknown>, next?: Step) {
+    setBusy(true);
+    try {
+      const data = await refresh(action);
+      if (data.avatar && action.regionId) flyTo(data.avatar.lat, data.avatar.lng);
+      if (next) setStep(next);
+      return data;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save that change.");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enterWorld() {
+    setBusy(true);
+    try {
+      await refresh({ action: "intro" });
+      setPanelOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not continue.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const unlocked = (item: Step) => {
+    if (item === "Join" || item === "News") return true;
+    if (!world?.agreedAt) return false;
+    if (item === "Sovereignty" || item === "My Legend") return true;
+    if (!world.legendName) return false;
+    if (item === "Character") return true;
+    if (!world.characterName) return false;
+    if (item === "Avatar") return true;
+    return Boolean(world.avatar);
+  };
+
+  const drones = world?.drones ?? [];
+  const globeCharacters = [
+    ...EXAMPLE_AVATARS.map((avatar) => {
+      const region = regionById(avatar.regionId);
+      return {
+        id: avatar.id,
+        name: avatar.name,
+        lat: region?.lat ?? 0,
+        lng: region?.lng ?? 0,
+        stage: avatar.stage,
+        points: avatar.points,
+      };
+    }),
+    ...(world?.characters ?? []).filter((character) => !character.example).map((character) => ({
+      id: character.id,
+      name: character.name,
+      lat: character.lat,
+      lng: character.lng,
+      stage: stageForPoints(0),
+      points: 0,
+      mine: character.mine,
+    })),
+  ];
+  const selectedCharacter = globeCharacters.find((character) => character.id === selectedId) ?? null;
+
+  return (
+    <main className={panelOpen ? "app panel-open" : "app"}>
+      <GlobeCanvas
+        layer={layer}
+        player={
+          live
+            ? { name: live.name, lat: live.lat, lng: live.lng, stage: live.stage, points: live.points }
+            : null
+        }
+        spread={view.spread}
+        classicLift={view.classicLift}
+        selectedId={selectedId}
+        focus={focus}
+        bonds={world?.bonds ?? []}
+        visions={(world?.visions ?? []).slice(0, 6).map((vision) => ({
+          lat: vision.lat,
+          lng: vision.lng,
+          support: vision.support,
+        }))}
+        characters={globeCharacters}
+        ghosts={(world?.ghosts ?? []).filter((ghost) => !ghost.attached).map((ghost) => ({
+          id: ghost.id,
+          name: ghost.name,
+          lat: ghost.lat,
+          lng: ghost.lng,
+          stage: "Story" as const,
+          points: ghost.points,
+          ghost: true,
+          legend: ghost.kind === "legend",
+          onMission: ghost.onMission,
+        }))}
+        showObservers={showObservers && (world?.consent.droneObserve ?? true)}
+        heat={optimize ? (world?.needs ?? []).map((need) => ({ lat: need.lat, lng: need.lng, need: need.need })) : []}
+        threads={(world?.resonanceThreads ?? []).map((thread) => ({
+          fromLat: thread.fromLat,
+          fromLng: thread.fromLng,
+          toLat: thread.toLat,
+          toLng: thread.toLng,
+        }))}
+        spreads={(world?.spreadLines ?? []).map((line) => ({
+          fromLat: line.fromLat,
+          fromLng: line.fromLng,
+          toLat: line.toLat,
+          toLng: line.toLng,
+          label: line.label,
+        }))}
+        onSelect={(id) => {
+          setSelectedId(id);
+          if (id === "player" && live) flyTo(live.lat, live.lng);
+          const example = EXAMPLE_AVATARS.find((avatar) => avatar.id === id);
+          const region = example ? regionById(example.regionId) : null;
+          if (region) flyTo(region.lat, region.lng);
+        }}
+      />
+
+      <header className="topbar">
+        <div>
+          <p className="eyebrow">The shared game</p>
+          <h1>One World</h1>
+        </div>
+        <div className="top-actions">
+          <div className="layer-toggle" role="group" aria-label="Earth layer">
+            <button type="button" className={layer === "classic" ? "active" : ""} onClick={() => setLayer("classic")}>
+              Classic Earth
+            </button>
+            <button type="button" className={layer === "enhanced" ? "active" : ""} onClick={() => setLayer("enhanced")}>
+              Enhanced Earth
+            </button>
+            <button type="button" className={layer === "etheric" ? "active" : ""} onClick={() => setLayer("etheric")}>
+              Etheric Realm
+            </button>
+          </div>
+          <span className="pill">Illustrative numbers</span>
+          <button type="button" className="pill-button" onClick={() => setShowObservers((value) => !value)}>
+            {showObservers ? "Hide observers" : "Show observers"}
+          </button>
+          <button type="button" className="pill-button" onClick={() => setOptimize((value) => !value)}>
+            {optimize ? "Hide optimization" : "Optimization view"}
+          </button>
+        </div>
+      </header>
+
+      <div className="meters">
+        <Meter label="World sustainability" value={world?.sustainability.ratio ?? 1} note={world?.sustainability.sustainable ? "Earning covers upkeep" : "Upkeep is ahead"} />
+        <Meter
+          label="ONE Mentor sustainability"
+          value={(world?.oneMentor.earnPerMinute ?? 8) / Math.max(1, world?.oneMentor.upkeepPerMinute ?? 5)}
+          note={world?.oneMentor.selfFunding ? "Self-funding, free to members" : "Operator credits are behind"}
+        />
+      </div>
+
+      <p className="layer-note">
+        {layer === "classic"
+          ? "Classic Earth is real life, as it is now."
+          : layer === "etheric"
+            ? "The Etheric Realm is a luminous shell above the globe. Legends reside there until a mission calls them down."
+            : "Enhanced Earth glows where members, mentors, and visions contribute. Light threads show a Legend's principle working through a living person."}
+      </p>
+
+      {selectedCharacter && (
+        <aside className="avatar-card observer-card">
+          <p className="eyebrow">Observer stack</p>
+          <h2>{selectedCharacter.name}</h2>
+          <p>A glowing character, watched by its operator and drones.</p>
+          <dl>
+            <div><dt>Operator</dt><dd>{world?.memberOperator?.name ?? "ONE Mentor operator"}</dd></div>
+            <div><dt>Drones</dt><dd>{drones.filter((drone) => drone.depth > 0).length || 2} observing</dd></div>
+            <div><dt>Capturing</dt><dd>Contributions, content, credits</dd></div>
+            <div><dt>Points</dt><dd>{selectedCharacter.points} illustrative</dd></div>
+          </dl>
+          <ul className="milestones">
+            {drones.slice(0, 4).map((drone) => (
+              <li key={drone.id}>{drone.name}: {drone.task || "Observing"} · {drone.creditsEarned} credits</li>
+            ))}
+          </ul>
+          <button type="button" className="text-button" onClick={() => setSelectedId(null)}>Close</button>
+        </aside>
+      )}
+
+      {selectedExample && selectedRegion && selectedFocus && !selectedCharacter && (
+        <aside className="avatar-card">
+          <p className="eyebrow">Example avatar</p>
+          <h2>{selectedExample.name}</h2>
+          <p>{selectedRegion.name}</p>
+          <dl>
+            <div><dt>Stage</dt><dd>{selectedExample.stage}</dd></div>
+            <div><dt>Contribution</dt><dd>{selectedFocus.label}</dd></div>
+            <div><dt>Points</dt><dd>{selectedExample.points} illustrative</dd></div>
+          </dl>
+          <button type="button" className="text-button" onClick={() => setSelectedId(null)}>Close</button>
+        </aside>
+      )}
+
+      {selectedId === "player" && live && (
+        <aside className="avatar-card">
+          <p className="eyebrow">Your avatar</p>
+          <h2>{live.name}</h2>
+          <p>{live.regionName}</p>
+          <dl>
+            <div><dt>Level</dt><dd>{live.levelLabel}</dd></div>
+            <div><dt>Stage</dt><dd>{live.stage}</dd></div>
+            <div><dt>Points</dt><dd>{live.points} illustrative</dd></div>
+          </dl>
+          <button type="button" className="text-button" onClick={() => setSelectedId(null)}>Close</button>
+        </aside>
+      )}
+
+      {!panelOpen && (
+        <button type="button" className="panel-fab" onClick={() => setPanelOpen(true)}>
+          {live ? live.name : "Enter the path"}
+        </button>
+      )}
+
+      <section className={`panel ${panelOpen ? "open" : ""}`} aria-label="Player panel">
+        <div className="panel-handle" />
+        <button type="button" className="panel-close" onClick={() => setPanelOpen(false)}>Close</button>
+
+        <nav className="steps" aria-label="Path">
+          {STEPS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={step === item ? "active" : ""}
+              disabled={!unlocked(item)}
+              onClick={() => setStep(item)}
+            >
+              {item}
+            </button>
+          ))}
+        </nav>
+
+        {step === "Join" && (
+          <div className="stack">
+            <p className="eyebrow">Join Enhanced Earth</p>
+            <h2>Agree, and the ONE Mentor arrives</h2>
+            <p className="lede">
+              Membership is this agreement. When you join, the ONE Mentor is assigned to you. Its home is FullPotential.com. No email and no personal record.
+            </p>
+            <ul className="principles">
+              {PRINCIPLES.map((principle) => <li key={principle}>{principle}</li>)}
+            </ul>
+            <p className="fine">Draft charter v0.1, pending James's approval. <a href="/charter">Read the charter</a>.</p>
+            {world?.agreedAt ? (
+              <button type="button" className="primary" onClick={() => setStep("My Legend")}>Name your Legend</button>
+            ) : (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || !ready}
+                onClick={async () => {
+                  saveAgreement();
+                  const data = await act({ action: "agree" }, "My Legend");
+                  if (!data) setStep("My Legend");
+                }}
+              >
+                I agree
+              </button>
+            )}
+          </div>
+        )}
+
+        {step === "Character" && (
+          <form
+            className="stack"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (world?.characterName) {
+                setStep("Avatar");
+                return;
+              }
+              await act({ action: "character", characterName: name, characterRole: role }, "Avatar");
+            }}
+          >
+            <p className="eyebrow">ONE Mentor</p>
+            <h2>Create your ONE AI Character</h2>
+            <p className="lede">
+              The ONE Mentor's first guidance is this step. Your character grows through contributions and leveling. Its home is FullPotential.AI.
+            </p>
+            {world?.characterName ? (
+              <>
+                <p>{world.characterName} · {world.characterRole}</p>
+                <button type="button" className="primary" onClick={() => setStep("Avatar")}>Place the avatar</button>
+              </>
+            ) : (
+              <>
+                <label>
+                  Character name
+                  <input value={name} onChange={(event) => setName(event.target.value)} maxLength={24} placeholder="River" autoComplete="off" required />
+                </label>
+                <label>
+                  Role
+                  <input value={role} onChange={(event) => setRole(event.target.value)} maxLength={40} required />
+                </label>
+                <button type="submit" className="primary" disabled={busy}>Create ONE AI Character</button>
+              </>
+            )}
+            {!world?.characterName && (
+              <div className="history">
+                <h3>Or adopt a Ghost</h3>
+                <p className="fine">Ghosts have no player attached. Legends are Ghosts inspired by people who lived long ago. They are not those people.</p>
+                {(world?.ghosts ?? []).filter((ghost) => !ghost.attached).map((ghost) => (
+                  <article key={ghost.id} className="mentor-card">
+                    <p className="eyebrow">{ghost.kind === "legend" ? "Legend" : "Ghost"}</p>
+                    <h3>{ghost.name}</h3>
+                    <p className="fine">{ghost.label}</p>
+                    <p>{ghost.regionName} · {ghost.role}</p>
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "adopt", ghostId: ghost.id }, "Avatar")}>
+                      Adopt and continue the story
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </form>
+        )}
+
+        {step === "Avatar" && (
+          <div className="stack">
+            <p className="eyebrow">Avatar</p>
+            <h2>{live ? live.name : "Place your avatar"}</h2>
+            {!live ? (
+              <form
+                className="stack"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const data = await act({
+                    action: "create",
+                    avatarName: world?.characterName || name,
+                    regionId,
+                    contribution,
+                  }, "AI");
+                  if (data?.avatar) flyTo(data.avatar.lat, data.avatar.lng);
+                  const pending = inviteCode || window.localStorage.getItem("enhanced-earth-invite");
+                  if (pending) {
+                    await act({ action: "spread-redeem", code: pending });
+                    window.localStorage.removeItem("enhanced-earth-invite");
+                  }
+                }}
+              >
+                <p className="lede">The avatar carries {world?.characterName ?? "your character"} onto the globe.</p>
+                <label>
+                  Home region
+                  <select value={regionId} onChange={(event) => setRegionId(event.target.value)}>
+                    {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+                  </select>
+                </label>
+                <fieldset>
+                  <legend>What will you contribute?</legend>
+                  <div className="choice-grid">
+                    {CONTRIBUTIONS.map((item) => (
+                      <button key={item.id} type="button" className={contribution === item.id ? "choice active" : "choice"} onClick={() => setContribution(item.id)}>
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <button type="submit" className="primary" disabled={busy}>Place avatar on the globe</button>
+              </form>
+            ) : (
+              <>
+                <div className="stat-row">
+                  <div><span>Level</span><strong>{live.levelLabel}</strong></div>
+                  <div><span>Points</span><strong>{live.points}</strong></div>
+                  <div><span>Stage</span><strong>{live.stage}</strong></div>
+                </div>
+                <p className="fine">
+                  Upkeep is {world?.crossover.upkeepPerMinute} illustrative points a minute. Play earns {world?.crossover.earnPerMinute}.
+                  {world?.crossover.coversUpkeep ? " This level covers its upkeep while the avatar works." : ""}
+                </p>
+                <label className="toggle-row">
+                  <span>
+                    <strong>Play for me</strong>
+                    <small>{live.playForMe ? `${live.name} is working.` : "The avatar can keep working while you live."}</small>
+                  </span>
+                  <input type="checkbox" checked={live.playForMe} disabled={busy} onChange={(event) => act({ action: "update", playForMe: event.target.checked })} />
+                </label>
+                <label>
+                  Home region
+                  <select value={live.regionId} disabled={busy} onChange={(event) => act({ action: "update", regionId: event.target.value })}>
+                    {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+                  </select>
+                </label>
+                {live.levelId === "steward" && world?.memberOperator && (
+                  <OperatorCard
+                    operator={world.memberOperator}
+                    drones={drones}
+                    actions={world.droneActions}
+                    open={openTree}
+                    task={droneTask}
+                    busy={busy}
+                    onToggle={() => setOpenTree((value) => !value)}
+                    onTask={setDroneTask}
+                    onMode={(mode) => act({ action: "operator-mode", mode })}
+                    onFeedback={(score) => act({ action: "feedback", score })}
+                    onSpawn={(parentId) => act({ action: "spawn-drone", parentId, task: droneTask })}
+                    onRevert={(actionId) => act({ action: "revert-drone", actionId })}
+                    onTakeover={(nodeId) => act({ action: "takeover", nodeId })}
+                  />
+                )}
+                <button type="button" className="primary" onClick={() => setStep("AI")}>Give the avatar a goal</button>
+              </>
+            )}
+          </div>
+        )}
+
+        {step === "AI" && live && (
+          <form
+            className="stack"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await act({ action: "goal", goal });
+              setGoal("");
+            }}
+          >
+            <p className="eyebrow">AI front door · stub</p>
+            <h2>Say the goal in plain words</h2>
+            <p className="lede">The avatar handles it with a clear example outcome and logs a contribution. No real AI is called.</p>
+            <label>
+              Goal or task
+              <input value={goal} onChange={(event) => setGoal(event.target.value)} maxLength={180} placeholder="Help a neighbor get a quiet hour back" required />
+            </label>
+            <button type="submit" className="primary" disabled={busy}>Ask the avatar</button>
+            <div className="history">
+              <h3>Recent outcomes</h3>
+              <ul>
+                {(world?.history ?? []).filter((item) => item.kind === "ai").slice(0, 5).map((item) => (
+                  <li key={item.id}>{item.summary}</li>
+                ))}
+              </ul>
+            </div>
+            <button type="button" className="primary" onClick={() => setStep("Mentor")}>Walk the path with a mentor</button>
+          </form>
+        )}
+
+        {step === "Mentor" && (
+          <div className="stack">
+            <p className="eyebrow">Mentors</p>
+            <h2>The ONE Mentor stays with you</h2>
+            <p className="lede">You can add more mentors, human or AI. Mentors uplift. They do not extract.</p>
+            {(world?.mentors ?? []).map((mentor) => (
+              <article key={mentor.id} className="mentor-card">
+                <p className="eyebrow">{mentor.kind === "ai" ? "AI mentor" : "Human mentor"}{mentor.example ? " · example" : ""}</p>
+                <h3>{mentor.name}</h3>
+                <p className="fine">Home: {mentor.home}</p>
+                <p>{mentor.blurb}</p>
+                {mentor.kind === "ai" && (
+                  <dl className="mini">
+                    <div><dt>Operator</dt><dd>{mentor.operatorName}</dd></div>
+                    <div><dt>Mode</dt><dd>{mentor.operatorMode}</dd></div>
+                    <div><dt>Trust</dt><dd>{mentor.operatorTrust}</dd></div>
+                    <div><dt>Credits earned</dt><dd>{mentor.creditsEarned}</dd></div>
+                    <div><dt>Upkeep paid</dt><dd>{mentor.upkeepPaid}</dd></div>
+                    <div><dt>Surplus to fund</dt><dd>{mentor.surplusToFund}</dd></div>
+                    <div><dt>Status</dt><dd>{mentor.selfSustaining ? "Self-sustaining" : "Needs its operator"}</dd></div>
+                  </dl>
+                )}
+                {mentor.id === "one-mentor" && <p className="fine">Free to members. The operator's credits pay the ONE Mentor's running cost.</p>}
+                <button type="button" className="choice" disabled={busy || world?.avatar?.mentorIds.includes(mentor.id)} onClick={() => act({ action: "mentor", mentorId: mentor.id })}>
+                  {world?.avatar?.mentorIds.includes(mentor.id) || (!world?.avatar && mentor.id === "one-mentor") ? "With you" : "Add mentor"}
+                </button>
+              </article>
+            ))}
+            <div className="history">
+              <h3>Growth path</h3>
+              <ul className="milestones">
+                {(world?.milestones ?? []).map((item) => (
+                  <li key={item.id} className={item.checked ? "done" : ""}>
+                    {item.checked ? "Checked" : "Open"} · {item.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <button type="button" className="primary" disabled={busy} onClick={() => act({ action: "mentor-check" })}>
+              Check the open step with the mentor
+            </button>
+            <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "level-up" })}>
+              Level up
+            </button>
+            {live && live.levelId !== "explorer" && (
+              <label className="toggle-row">
+                <span><strong>Offer to mentor</strong><small>Guide another member up the path.</small></span>
+                <input type="checkbox" checked={live.offersMentor} onChange={(event) => act({ action: "offer-mentor", offers: event.target.checked })} />
+              </label>
+            )}
+            {(world?.mentees ?? []).map((mentee) => (
+              <article key={mentee.id} className="mentor-card">
+                <h3>{mentee.name}</h3>
+                {mentee.milestones.filter((item) => item.mentorConfirms && !item.checked).map((item) => (
+                  <button key={item.id} type="button" className="choice" onClick={() => act({ action: "mentee-check", menteeId: mentee.id, milestoneId: item.id })}>
+                    Check: {item.label}
+                  </button>
+                ))}
+              </article>
+            ))}
+            <p className="fine">Levels: {LEVELS.map((level) => `${level.label} · ${level.upkeepPerMinute} points/min upkeep`).join(" · ")}</p>
+            <button type="button" className="primary" onClick={() => setStep("Vision")}>Open the vision board</button>
+          </div>
+        )}
+
+        {step === "Vision" && (
+          <div className="stack">
+            <p className="eyebrow">Vision board</p>
+            <h2>What should the world become?</h2>
+            <p className="lede">Top visions light the globe. Example visions stay labeled until members add their own.</p>
+            {(world?.visions ?? []).map((vision) => (
+              <article key={vision.id} className="mentor-card">
+                <p className="eyebrow">{vision.pillarLabel}{vision.example ? " · example" : ""}</p>
+                <h3>{vision.title}</h3>
+                <p className="fine">{vision.regionName} · {vision.support} standing with it</p>
+                <button type="button" className="choice" disabled={busy || vision.supportedByMe} onClick={() => act({ action: "support", visionId: vision.id })}>
+                  {vision.supportedByMe ? "You are with this" : "Stand with this vision"}
+                </button>
+              </article>
+            ))}
+            {live?.levelId !== "explorer" ? (
+              <form
+                className="stack"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  await act({ action: "vision", title: visionTitle, regionId, pillar });
+                  setVisionTitle("");
+                }}
+              >
+                <label>
+                  Vision
+                  <input value={visionTitle} onChange={(event) => setVisionTitle(event.target.value)} maxLength={80} required />
+                </label>
+                <label>
+                  Pillar
+                  <select value={pillar} onChange={(event) => setPillar(event.target.value)}>
+                    {PILLARS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select>
+                </label>
+                <button type="submit" className="primary" disabled={busy}>Offer this vision</button>
+              </form>
+            ) : (
+              <p className="fine">Offering a vision opens at Builder. You can still stand with one.</p>
+            )}
+            <button type="button" className="primary" onClick={() => setStep("World")}>See the world</button>
+          </div>
+        )}
+
+        {step === "World" && (
+          <div className="stack">
+            <p className="eyebrow">Shared world</p>
+            <h2>The World Fund</h2>
+            <div className="stat-row">
+              <div><span>Fund points</span><strong>{world?.fund.points ?? EMPTY_FUND.points}</strong></div>
+              <div><span>Fund credits</span><strong>{world?.fund.credits ?? 0}</strong></div>
+              <div><span>Members</span><strong>{world?.realMembers ?? 0}</strong></div>
+            </div>
+            <p className="fine">
+              Example members are included in the sustainability meter until more members arrive. Every number is illustrative.
+              {oneMentor ? ` ONE Mentor operator: ${oneMentor.creditsEarned} credits earned, ${oneMentor.upkeepPaid} paid to upkeep, ${oneMentor.surplusToFund} surplus.` : ""}
+            </p>
+            {world?.memberOperator && live?.levelId === "steward" && (
+              <OperatorCard
+                operator={world.memberOperator}
+                drones={drones}
+                actions={world.droneActions}
+                open={openTree}
+                task={droneTask}
+                busy={busy}
+                onToggle={() => setOpenTree((value) => !value)}
+                onTask={setDroneTask}
+                onMode={(mode) => act({ action: "operator-mode", mode })}
+                onFeedback={(score) => act({ action: "feedback", score })}
+                onSpawn={(parentId) => act({ action: "spawn-drone", parentId, task: droneTask })}
+                onRevert={(actionId) => act({ action: "revert-drone", actionId })}
+                onTakeover={(nodeId) => act({ action: "takeover", nodeId })}
+              />
+            )}
+            {live?.levelId !== "steward" && (
+              <OperatorCard
+                operator={{
+                  name: oneMentor?.operatorName ?? "ONE Mentor operator",
+                  mode: oneMentor?.operatorMode ?? "assisted",
+                  trust: oneMentor?.operatorTrust ?? 0,
+                  honestContributions: 8,
+                  charterCompliance: 92,
+                  feedback: 84,
+                  allowedModes: ["human", "assisted", "autonomous"],
+                }}
+                drones={drones}
+                actions={world?.droneActions ?? []}
+                open={openTree}
+                task={droneTask}
+                busy={busy}
+                onToggle={() => setOpenTree((value) => !value)}
+                onTask={setDroneTask}
+                onMode={() => undefined}
+                onFeedback={() => undefined}
+                onSpawn={(parentId) => act({ action: "spawn-drone", parentId, task: droneTask })}
+                onRevert={(actionId) => act({ action: "revert-drone", actionId })}
+                onTakeover={(nodeId) => act({ action: "takeover", nodeId })}
+              />
+            )}
+            <div className="gallery">
+              <h3>AI Characters</h3>
+              <p className="fine">Home: FullPotential.AI. Example characters are labeled.</p>
+              {(world?.characters ?? []).map((character) => (
+                <article key={character.id} className="mentor-card">
+                  <p className="eyebrow">{character.example ? "Example character" : character.mine ? "Your character" : "Member character"}</p>
+                  <h3>{character.name}</h3>
+                  <p className="fine">{character.role} · {character.level}</p>
+                  <p>{character.story}</p>
+                </article>
+              ))}
+            </div>
+            <button type="button" className="primary" onClick={startLapse} disabled={lapsing}>
+              {lapsing ? "Time-lapse unfolding…" : "Watch the time-lapse"}
+            </button>
+            {world?.earnedWhileAway && (
+              <p className="away">
+                While you were away, your avatar kept {world.earnedWhileAway.points} illustrative points after {world.earnedWhileAway.upkeep} upkeep.
+              </p>
+            )}
+            <div className="history">
+              <h3>History</h3>
+              <ul>
+                {(world?.history ?? []).map((item) => <li key={item.id}>{item.summary}</li>)}
+              </ul>
+            </div>
+            <p className="eyebrow">Autonomous Enhancement</p>
+            <h3>{world?.heartbeat.on ? "On" : "Paused"}</h3>
+            <p className="fine">{world?.heartbeat.summary || "The heartbeat has not written a change yet."}</p>
+            <p className="fine">Optimization {world?.optimization.score ?? 0}. Trend {(world?.optimization.history ?? []).join(" → ") || "starting"}.</p>
+            <button type="button" className="choice" onClick={() => act({ action: "heartbeat-pause", paused: Boolean(world?.heartbeat.on) })}>
+              {world?.heartbeat.on ? "Pause the heartbeat" : "Resume the heartbeat"}
+            </button>
+            {(world?.principleInvites ?? []).map((invite) => (
+              <article key={invite.id} className="mentor-card">
+                <p className="eyebrow">Legend invitation{invite.example ? " · example" : ""}</p>
+                <h3>{invite.legendName}</h3>
+                <p>{invite.goal}</p>
+                <p className="fine">{invite.reason} · {invite.regionName} · {invite.creditReward} credits · {invite.status}</p>
+                {invite.status === "invited" && (
+                  <div className="choice-grid">
+                    <button type="button" className="choice" onClick={() => act({ action: "principle-invite", inviteId: invite.id, response: "accept" })}>Accept invitation</button>
+                    <button type="button" className="choice" onClick={() => act({ action: "principle-invite", inviteId: invite.id, response: "decline" })}>Decline</button>
+                  </div>
+                )}
+                {invite.status === "accepted" && (
+                  <button type="button" className="choice" onClick={() => act({ action: "principle-invite", inviteId: invite.id, response: "complete" })}>Apply the principle</button>
+                )}
+              </article>
+            ))}
+            {(world?.missions ?? []).map((missionItem) => (
+              <article key={missionItem.id} className="mentor-card">
+                <p className="eyebrow">Mission invitation{missionItem.example ? " · example" : ""}</p>
+                <h3>{missionItem.goal}</h3>
+                <p className="fine">{missionItem.regionName} · {missionItem.pillarLabel} · {missionItem.creditReward} credits · {missionItem.status}</p>
+                {missionItem.status !== "completed" && (
+                  <button type="button" className="choice" onClick={() => act({ action: "mission", missionId: missionItem.id })}>Accept invitation</button>
+                )}
+              </article>
+            ))}
+            <div className="gallery">
+              <h3>Legends and Ghosts</h3>
+              <p className="fine">Ghosts have no player attached. Legends are a kind of Ghost, inspired by people who lived long ago. They are not those people.</p>
+              {(world?.ghosts ?? []).filter((ghost) => ghost.kind === "legend").map((ghost) => (
+                <article key={ghost.id} className="mentor-card">
+                  <p className="eyebrow">Legend · resonance {ghost.resonance}</p>
+                  <h3>{ghost.name}</h3>
+                  <p className="fine">{ghost.label}</p>
+                  <ul className="milestones">{ghost.principles.map((principle) => <li key={principle}>{principle}</li>)}</ul>
+                  <p className="fine">Resonance map</p>
+                  <ul className="milestones">
+                    {ghost.resonanceMap.map((person) => (
+                      <li key={`${person.personName}-${person.principle}`}>{person.personName} · {person.regionName} · {person.principle}{person.example ? " · example" : ""}</li>
+                    ))}
+                  </ul>
+                </article>
+              ))}
+            </div>
+            <div className="invite-card">
+              <p className="eyebrow">Legend's Invitation</p>
+              <h3>You're invited to One World.</h3>
+              <p className="fine">A member copies or downloads this card. The app never sends, emails, or posts it.</p>
+              <label>
+                Legend
+                <select value={spreadLegendId} onChange={(event) => setSpreadLegendId(event.target.value)}>
+                  {(world?.ghosts ?? []).filter((ghost) => ghost.kind === "legend").map((ghost) => (
+                    <option key={ghost.id} value={ghost.id}>{ghost.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="primary" disabled={busy || !live} onClick={() => act({ action: "spread-create", legendId: spreadLegendId })}>
+                Create a local invitation
+              </button>
+              {(world?.spreads ?? []).filter((spread) => !spread.example && spread.status === "open").slice(0, 1).map((spread) => (
+                <div key={spread.id} className="invite-face">
+                  <p className="eyebrow">{spread.legendName}</p>
+                  <p>{spread.principle}</p>
+                  <p>You're invited to One World.</p>
+                  <p className="fine">Referral {spread.referralCode}</p>
+                  <button type="button" className="choice" onClick={() => { copyInvite(spread.referralCode); setCopied(true); }}>{copied ? "Invite link copied" : "Copy invite link"}</button>
+                  <button type="button" className="choice" onClick={() => downloadInvite(spread.legendName, spread.principle, spread.referralCode)}>Download card</button>
+                </div>
+              ))}
+              {(world?.spreads ?? []).filter((spread) => spread.example).slice(0, 3).map((spread) => (
+                <p key={spread.id} className="fine">{spread.label} · example</p>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {step === "News" && (
+          <div className="stack">
+            <p className="eyebrow">Enhanced Earth News · example edition</p>
+            <h2>{world?.news?.headline ?? "The day's edition is still forming."}</h2>
+            <p className="lede">{(world?.narration ?? []).join(" ")}</p>
+            <h3>Top missions</h3>
+            <ul className="milestones">{(world?.news?.missions ?? []).map((item) => <li key={item}>{item}</li>)}</ul>
+            <h3>Rising regions</h3>
+            <ul className="milestones">{(world?.news?.rising ?? []).map((item) => <li key={item}>{item}</li>)}</ul>
+            <p>Spotlight: {world?.news?.spotlight ?? "ONE Mentor"}</p>
+            <p className="fine">Optimization trend: {(world?.news?.trend ?? world?.optimization.history ?? []).join(" → ")}</p>
+            <button type="button" className="primary" onClick={() => downloadNews(world?.news?.headline ?? "Enhanced Earth News")}>
+              Download story card
+            </button>
+            <p className="fine">The card stays on this device. Nothing is posted.</p>
+          </div>
+        )}
+
+        {step === "My Legend" && (
+          <div className="stack">
+            <p className="eyebrow">My Legend</p>
+            <h2>{world?.legendName ?? "Name your Legend"}</h2>
+            <p className="lede">One World is the shared game. The Legend of your name is your personal story inside it. The ONE Mentor helps you write the principles, mission, and voice, and keep a Decision Record over time.</p>
+            {!world?.legendName && (
+              <form
+                className="stack"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  await act({ action: "name-legend", legendName: legendDraft }, "Character");
+                }}
+              >
+                <label>
+                  Your Legend
+                  <input value={legendDraft} onChange={(event) => setLegendDraft(event.target.value)} maxLength={40} placeholder="The Legend of River" required />
+                </label>
+                <button type="submit" className="primary" disabled={busy}>Save The Legend of my name</button>
+              </form>
+            )}
+            {(world?.storyArc ?? []).map((chapter) => (
+              <article key={chapter.chapter} className="mentor-card">
+                <p className="eyebrow">{chapter.chapter}</p>
+                <h3>{chapter.title}</h3>
+                <ol className="timeline">
+                  {chapter.events.length === 0 ? <li>This chapter is still opening.</li> : chapter.events.map((event) => (
+                    <li key={`${chapter.chapter}-${event.summary}`}>{event.summary}</li>
+                  ))}
+                </ol>
+              </article>
+            ))}
+            <p className="fine">While you live, you may write your own Legacy Covenant. Only you can do this, and only with your explicit consent. It can be edited or revoked at any time. It activates only through the steward process in the charter.</p>
+            <article className="mentor-card">
+              <p className="eyebrow">Draft example · not active</p>
+              <h3>{world?.sunheartExample.legendName ?? "The Legend of Sunheart"}</h3>
+              <p className="fine">{world?.sunheartExample.label}</p>
+              <ul className="milestones">{(world?.sunheartExample.principles ?? []).map((principle, index) => <li key={`${principle}-${index}`}>{principle}</li>)}</ul>
+            </article>
+            {world?.legendGuide && <p className="fine">A Legend is guiding you alongside the ONE Mentor.</p>}
+            <form
+              className="stack"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                await act({
+                  action: "covenant-save",
+                  authorName,
+                  principles: covenantPrinciples.split("\n").map((item) => item.trim()).filter(Boolean),
+                  mission,
+                  voice,
+                  boundaries,
+                  stewards,
+                  consent: covenantConsent,
+                });
+              }}
+            >
+              <label>Name to author as<input value={authorName} onChange={(event) => setAuthorName(event.target.value)} maxLength={40} required /></label>
+              <label>Core principles, one per line<textarea value={covenantPrinciples} onChange={(event) => setCovenantPrinciples(event.target.value)} rows={4} required /></label>
+              <label>Mission<input value={mission} onChange={(event) => setMission(event.target.value)} maxLength={180} required /></label>
+              <label>Voice<input value={voice} onChange={(event) => setVoice(event.target.value)} maxLength={180} required /></label>
+              <label>Boundaries<input value={boundaries} onChange={(event) => setBoundaries(event.target.value)} maxLength={180} required /></label>
+              <label>Who may steward it<input value={stewards} onChange={(event) => setStewards(event.target.value)} maxLength={180} required /></label>
+              <label className="toggle-row">
+                <span><strong>I consent to this Legacy Covenant</strong><small>This is my own consent. No one else can create this Legend for me.</small></span>
+                <input type="checkbox" checked={covenantConsent} onChange={(event) => setCovenantConsent(event.target.checked)} />
+              </label>
+              <button type="submit" className="primary" disabled={busy || !covenantConsent}>Save my covenant</button>
+            </form>
+            {world?.covenant && (
+              <>
+                <p className="fine">{world.covenant.label} Status: {world.covenant.status}.</p>
+                <button type="button" className="choice" onClick={() => act({ action: "covenant-revoke" })}>Revoke my covenant</button>
+                <h3>Decision Record</h3>
+                <form
+                  className="stack"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    await act({ action: "decision-record", situation: decisionSituation, decision: decisionTaken, reasoning: decisionReason });
+                    setDecisionSituation("");
+                    setDecisionTaken("");
+                    setDecisionReason("");
+                  }}
+                >
+                  <label>Situation<input value={decisionSituation} onChange={(event) => setDecisionSituation(event.target.value)} required /></label>
+                  <label>Decision<input value={decisionTaken} onChange={(event) => setDecisionTaken(event.target.value)} required /></label>
+                  <label>Reasoning<input value={decisionReason} onChange={(event) => setDecisionReason(event.target.value)} required /></label>
+                  <button type="submit" className="choice" disabled={busy}>Add to the Decision Record</button>
+                </form>
+                <ul className="milestones">{world.covenant.decisions.map((item) => <li key={item.situation}>{item.situation} · {item.decision}</li>)}</ul>
+              </>
+            )}
+            <h3>Ask the Legend</h3>
+            <p className="fine">Stubbed. No real AI is called. Answers cite a recorded principle or decision, or say plainly when the Legend does not know.</p>
+            <label>Situation<input value={situation} onChange={(event) => setSituation(event.target.value)} /></label>
+            <button type="button" className="choice" disabled={busy || !situation} onClick={() => act({ action: "legend-ask", covenantId: world?.covenant?.id ?? "covenant-sunheart", situation })}>
+              Ask the Legend
+            </button>
+            <ul className="milestones">{(world?.legendAsks ?? []).map((item) => <li key={item.id}>{item.answer}</li>)}</ul>
+            <h3>Let the Legend decide</h3>
+            <p className="fine">Only for those who invite it, within a scope they set. Decisions are logged, revertible, and can be overridden.</p>
+            <label>Scope<input value={decideScope} onChange={(event) => setDecideScope(event.target.value)} /></label>
+            <button type="button" className="choice" onClick={() => act({ action: "legend-scope", covenantId: world?.covenant?.id ?? "legend-hypatia", scope: decideScope, optedIn: true })}>
+              Invite the Legend to decide in this scope
+            </button>
+            <label>Question<input value={decideQuestion} onChange={(event) => setDecideQuestion(event.target.value)} /></label>
+            <button type="button" className="choice" disabled={!decideQuestion} onClick={() => act({ action: "legend-decide", covenantId: world?.covenant?.active ? world.covenant.id : "legend-hypatia", question: decideQuestion })}>
+              Let the Legend decide
+            </button>
+            {(world?.legendDecisions ?? []).map((item) => (
+              <article key={item.id} className="mentor-card">
+                <p>{item.decision}</p>
+                <p className="fine">{item.reverted ? "Reverted" : item.overridden ? "Overridden" : "Logged"}</p>
+                {!item.reverted && <button type="button" className="text-button" onClick={() => act({ action: "legend-revert", decisionId: item.id })}>Revert</button>}
+                {!item.overridden && <button type="button" className="text-button" onClick={() => act({ action: "legend-override", decisionId: item.id })}>Override</button>}
+              </article>
+            ))}
+          </div>
+        )}
+
+        {step === "Sovereignty" && (
+          <div className="stack">
+            <p className="eyebrow">My Sovereignty</p>
+            <h2>You own your story</h2>
+            <p className="lede">Missions are invitations, never orders. You can opt out of autonomous actions at any time.</p>
+            {([
+              ["mentorGuide", "Mentor may guide"],
+              ["operatorAct", "Operator may act"],
+              ["droneObserve", "Drones may observe"],
+              ["autonomous", "Allow autonomous actions"],
+              ["missions", "Receive mission invitations"],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="toggle-row">
+                <span><strong>{label}</strong></span>
+                <input
+                  type="checkbox"
+                  checked={world?.consent[key] ?? false}
+                  onChange={(event) => act({
+                    action: "consent",
+                    ...world?.consent,
+                    [key]: event.target.checked,
+                  })}
+                />
+              </label>
+            ))}
+            <a className="primary" href="/api/export">Export everything</a>
+            <button type="button" className="choice" onClick={() => act({ action: "leave" })}>Leave and take it with me</button>
+            <button type="button" className="choice" onClick={() => act({ action: "delete" })}>Delete my data</button>
+          </div>
+        )}
+
+        <div className="examples">
+          <h3>Example avatars</h3>
+          <p className="fine">Sample members. Names, places, and numbers are illustrative.</p>
+          <ul>
+            {EXAMPLE_AVATARS.slice(0, 8).map((avatar) => {
+              const region = regionById(avatar.regionId);
+              return (
+                <li key={avatar.id}>
+                  <button type="button" onClick={() => { setSelectedId(avatar.id); if (region) flyTo(region.lat, region.lng); }}>
+                    <strong>{avatar.name}</strong>
+                    <span>{region?.name}</span>
+                    <em>{avatar.stage} · {avatar.points} pts</em>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </section>
+
+      {(!ready || !world?.introSeen) && (
+        <div className="intro">
+          <div className="intro-card">
+            <p className="eyebrow">ONE · James Sunheart</p>
+            <h2>One World</h2>
+            <p>One World is the shared game.</p>
+            <p>Classic Earth, Enhanced Earth, and the Etheric Realm are its layers.</p>
+            <p>The Legend of your name is your personal story inside it.</p>
+            <p>The ONE Mentor meets you at the door.</p>
+            <p className="fine">Every number in this world view is illustrative. No real AI is called.</p>
+            <button type="button" className="primary" onClick={enterWorld} disabled={!ready || busy}>
+              {ready ? "Enter One World" : "Opening the world…"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && <p className="error" role="alert">{error}</p>}
+    </main>
+  );
+}
+
+function copyInvite(code: string) {
+  const link = `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+  void navigator.clipboard.writeText(link);
+}
+
+function downloadInvite(legendName: string, principle: string, code: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200;
+  canvas.height = 1500;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = "#0b0914";
+  ctx.fillRect(0, 0, 1200, 1500);
+  ctx.fillStyle = "#d7c8ff";
+  ctx.font = "32px sans-serif";
+  ctx.fillText(legendName, 80, 160);
+  ctx.fillStyle = "#f7f1e6";
+  ctx.font = "54px Georgia";
+  wrapText(ctx, principle, 80, 280, 1040, 64);
+  ctx.font = "42px Georgia";
+  ctx.fillText("You're invited to One World.", 80, 520);
+  ctx.fillStyle = "#e8c27a";
+  ctx.font = "28px sans-serif";
+  ctx.fillText(`Referral ${code}`, 80, 620);
+  ctx.fillStyle = "#c9bfb0";
+  ctx.font = "24px sans-serif";
+  ctx.fillText("Shared only if you choose to copy or download. Nothing is sent.", 80, 700);
+  const link = document.createElement("a");
+  link.download = "legend-invitation.png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+function downloadNews(headline: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200;
+  canvas.height = 1500;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = "#07060c";
+  ctx.fillRect(0, 0, 1200, 1500);
+  const globe = document.querySelector(".globe-host canvas");
+  if (globe instanceof HTMLCanvasElement) ctx.drawImage(globe, 80, 180, 1040, 780);
+  ctx.fillStyle = "#e8c27a";
+  ctx.font = "28px sans-serif";
+  ctx.fillText("Enhanced Earth News · example", 80, 90);
+  ctx.fillStyle = "#f7f1e6";
+  ctx.font = "48px Georgia";
+  wrapText(ctx, headline, 80, 1040, 1040, 58);
+  const link = document.createElement("a");
+  link.download = "enhanced-earth-news.png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, line: number) {
+  const words = text.split(" ");
+  let current = "";
+  let top = y;
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (ctx.measureText(next).width > width) {
+      ctx.fillText(current, x, top);
+      current = word;
+      top += line;
+    } else current = next;
+  }
+  if (current) ctx.fillText(current, x, top);
+}
+
+function Meter({ label, value, note }: { label: string; value: number; note: string }) {
+  const width = Math.max(8, Math.min(100, Math.round(value * 50)));
+  return (
+    <div className="meter">
+      <span>{label}</span>
+      <i style={{ width: `${width}%` }} />
+      <small>{note}</small>
+    </div>
+  );
+}
+
+function OperatorCard({
+  operator,
+  drones,
+  actions,
+  open,
+  task,
+  busy,
+  onToggle,
+  onTask,
+  onMode,
+  onFeedback,
+  onSpawn,
+  onRevert,
+  onTakeover,
+}: {
+  operator: NonNullable<WorldSnapshot["memberOperator"]>;
+  drones: WorldSnapshot["drones"];
+  actions: WorldSnapshot["droneActions"];
+  open: boolean;
+  task: string;
+  busy: boolean;
+  onToggle: () => void;
+  onTask: (value: string) => void;
+  onMode: (mode: string) => void;
+  onFeedback: (score: number) => void;
+  onSpawn: (parentId: string) => void;
+  onRevert: (actionId: number) => void;
+  onTakeover: (nodeId: string) => void;
+}) {
+  return (
+    <article className="mentor-card">
+      <p className="eyebrow">Operator</p>
+      <h3>{operator.name}</h3>
+      <p className="fine">Mode {operator.mode} · Trust {operator.trust}. A human can always take over.</p>
+      <p className="fine">
+        Trust comes from honest contributions ({operator.honestContributions}), charter compliance ({operator.charterCompliance}), and feedback ({operator.feedback}).
+      </p>
+      <div className="choice-grid">
+        {(["human", "assisted", "autonomous"] as const).map((mode) => (
+          <button key={mode} type="button" className={operator.mode === mode ? "choice active" : "choice"} disabled={busy || !operator.allowedModes.includes(mode)} onClick={() => onMode(mode)}>
+            {mode}
+          </button>
+        ))}
+      </div>
+      <label>
+        Feedback
+        <input type="range" min={0} max={100} defaultValue={operator.feedback} onMouseUp={(event) => onFeedback(Number(event.currentTarget.value))} onTouchEnd={(event) => onFeedback(Number(event.currentTarget.value))} />
+      </label>
+      <button type="button" className="text-button" onClick={onToggle}>{open ? "Hide operator tree" : "Show operator tree"}</button>
+      {open && (
+        <ul className="tree">
+          {drones.map((drone) => (
+            <li key={drone.id} style={{ marginLeft: drone.depth * 12 }}>
+              <strong>{drone.name}</strong>
+              <span>{drone.mode} · trust {drone.trust} · depth {drone.depth}</span>
+              <em>{drone.reverted ? "Reverted" : drone.task}</em>
+              <button type="button" className="text-button" disabled={busy} onClick={() => onSpawn(drone.id)}>Spawn drone</button>
+              <button type="button" className="text-button" disabled={busy} onClick={() => onTakeover(drone.id)}>Human takeover</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label>
+        Drone task
+        <input value={task} onChange={(event) => onTask(event.target.value)} maxLength={80} />
+      </label>
+      <ul className="milestones">
+        {actions.slice(0, 6).map((action) => (
+          <li key={action.id}>
+            {action.reverted ? "Reverted · " : ""}{action.summary}
+            {!action.reverted && (
+              <button type="button" className="text-button" onClick={() => onRevert(action.id)}>Revert</button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
