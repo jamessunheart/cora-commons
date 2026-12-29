@@ -189,7 +189,7 @@ export async function adoptFounder(owner: string, founderId: string, mode: strin
   );
 }
 
-export async function lightFirstPoint(owner: string) {
+export async function lightFirstPoint(owner: string, hostCode = "") {
   const row = await pathRow(owner);
   if (!row.agreed_at) throw new Error("need_agreement");
   if (!row.legend_name) throw new Error("need_legend");
@@ -218,6 +218,10 @@ export async function lightFirstPoint(owner: string) {
       [name, `${name} placed an avatar in ${region.name}.`],
     );
     await addHistory(owner, "created", `${name} began a Moment in ${region.name}. Your point is on the map.`);
+  }
+  if (hostCode) {
+    const { joinHost } = await import("./hosts");
+    await joinHost(owner, hostCode);
   }
   await sql(
     `update player_state

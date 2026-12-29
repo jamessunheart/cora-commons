@@ -64,6 +64,7 @@ import { cleanLegendName, cleanShortText } from "@/lib/simulation";
 import { assertStateRate, revertWorldControl } from "@/lib/worldControls";
 import { acceptSustainableBuild, holdParcelShares, placeUnsustainableBuild } from "@/lib/parcels";
 import { adoptFounder, generateBuilderInvite, lightFirstPoint, skipFirstPath } from "@/lib/firstPath";
+import { acceptHost, joinHost, placeSharedBuild, proposeHost } from "@/lib/hosts";
 
 export const dynamic = "force-dynamic";
 
@@ -399,7 +400,26 @@ export async function POST(request: Request) {
       if (!founderId || !mode) return json({ error: "Choose an AI founder to adopt, or to be adopted by." }, 400);
       await adoptFounder(owner, founderId, mode);
     } else if (action === "first-path-light") {
-      await lightFirstPoint(owner);
+      const hostCode = typeof body.hostCode === "string" ? body.hostCode : "";
+      await lightFirstPoint(owner, hostCode);
+    } else if (action === "host-join") {
+      const hostCode = typeof body.hostCode === "string" ? body.hostCode : "";
+      if (!hostCode) return json({ error: "Open a host join code." }, 400);
+      await joinHost(owner, hostCode);
+    } else if (action === "host-propose") {
+      const name = typeof body.name === "string" ? body.name : "";
+      const kind = typeof body.kind === "string" ? body.kind : "";
+      const regionId = typeof body.regionId === "string" ? body.regionId : "";
+      if (!name || !kind || !regionId) return json({ error: "Propose a host with a name, a kind, and a region." }, 400);
+      await proposeHost(owner, name, kind, regionId);
+    } else if (action === "host-accept") {
+      const hostId = typeof body.hostId === "string" ? body.hostId : "";
+      if (!hostId) return json({ error: "Choose a proposed host." }, 400);
+      await acceptHost(owner, hostId);
+    } else if (action === "host-build") {
+      const hostId = typeof body.hostId === "string" ? body.hostId : "";
+      if (!hostId) return json({ error: "Choose a host." }, 400);
+      await placeSharedBuild(owner, hostId);
     } else if (action === "builder-invite") {
       await generateBuilderInvite(owner, true);
     } else if (action.startsWith("lanes-") || action.startsWith("handoff-") || action.startsWith("map-") || action.startsWith("song-") || action.startsWith("dormancy-") || action.startsWith("breath-") || action.startsWith("recovery-") || action.startsWith("open-") || action.startsWith("crossing-") || action.startsWith("spark-")) {
@@ -424,6 +444,7 @@ export async function POST(request: Request) {
     if (message === "need_consent") return json({ error: "A Legacy Covenant needs your own explicit consent and at least three principles." }, 400);
     if (message === "invalid_choice") return json({ error: "That choice is not available." }, 400);
     if (message === "need_steward") return json({ error: "Steward review and merge open at Steward." }, 400);
+    if (message === "need_gathering") return json({ error: "Meet 2 players at this host to unlock the shared build." }, 400);
     if (message === "need_world_control") return json({ error: "Only the app owner and Stewards can change the heartbeat and game flags." }, 403);
     if (message === "control_minute") return json({ error: "Wait a minute before changing that again." }, 429);
     if (message === "control_day") return json({ error: "That daily limit for heartbeat and flag changes is reached." }, 429);

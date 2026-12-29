@@ -16,6 +16,7 @@ import {
 import { sql } from "./db";
 import { listParcels, parcelMeter, parcelNarration, parcelSupportFor, tendParcelsIfDue } from "./parcels";
 import { awardFoundingFive, firstPathSnapshot } from "./firstPath";
+import { listHosts, partnerHostFor } from "./hosts";
 import {
   assertCanControlWorld,
   assertControlRate,
@@ -137,6 +138,10 @@ type StateRow = {
   legend_guide: string | null;
   legend_name: string | null;
   player_kind: string;
+  host_id: string | null;
+  spawn_lat: number | null;
+  spawn_lng: number | null;
+  partner_host: boolean;
 };
 
 type HistoryRow = {
@@ -152,7 +157,8 @@ const STATE_COLUMNS = `intro_seen, agreed_at, avatar_name, region_id, contributi
   play_for_me, last_tick_at, membership_level, operator_on, operator_choice, upkeep_paid,
   member_id, mentor_id, offers_mentor, character_name, character_role, operator_mode,
   operator_feedback, honest_contributions, consent_mentor, consent_operator, consent_drone,
-  consent_autonomous, consent_missions, legend_guide, legend_name, player_kind`;
+  consent_autonomous, consent_missions, legend_guide, legend_name, player_kind,
+  host_id, spawn_lat, spawn_lng, partner_host`;
 
 function levelOf(value: string): LevelId {
   return isLevelId(value) ? value : "explorer";
@@ -336,8 +342,8 @@ function toAvatar(row: StateRow, mentorIds: string[] = [row.mentor_id || ONE_MEN
     operatorOn: row.operator_on,
     operatorChoice: row.operator_choice,
     upkeepPaid: row.upkeep_paid,
-    lat: region.lat,
-    lng: region.lng,
+    lat: row.spawn_lat == null ? region.lat : Number(row.spawn_lat),
+    lng: row.spawn_lng == null ? region.lng : Number(row.spawn_lng),
     mentorId: row.mentor_id || ONE_MENTOR_ID,
     mentorIds,
     offersMentor: row.offers_mentor,
@@ -1010,6 +1016,8 @@ async function attachLegendWorld(owner: string | null, row: StateRow | null) {
     builders: await buildersWorld(owner),
     founding: await foundingPlay(owner),
     ...(await firstPathSnapshot(owner)),
+    hosts: await listHosts(owner),
+    partnerHost: await partnerHostFor(owner),
   };
 }
 

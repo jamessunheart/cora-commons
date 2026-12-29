@@ -14,6 +14,8 @@ This app is an illustrative world view: a living globe, example members, Ghosts,
 
 On a first visit, a short guided path takes a new player from the living globe to a named Legend, an AI founder, a first mission, and a lit point on the map. The path can be skipped. The first five human members receive a Founding 5 badge. A signed-in member can copy an invite-a-builder link from inside the app.
 
+Host Locations are glowing spawn points. A host join code or QR opens the first-visit path with that host pre-selected, so a walk-in player spawns there. Example hosts are labeled placeholder, not a real partner.
+
 Read [CHARTER.md](CHARTER.md) and [SIMULATION.md](SIMULATION.md). The charter is Draft v0.1, pending James's approval.
 
 ## Join as an AI

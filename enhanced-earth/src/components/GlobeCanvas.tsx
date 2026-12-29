@@ -64,6 +64,7 @@ type Props = {
   hallGlow?: boolean;
   showParcels?: boolean;
   parcels?: { id: string; name: string; lat: number; lng: number; stewardName: string; heldShares: number; totalShares: number; myShares: number; sustainability: number }[];
+  hosts?: { id: string; name: string; lat: number; lng: number; status: string }[];
   onSelect: (id: string | null) => void;
 };
 
@@ -234,14 +235,15 @@ export function GlobeCanvas({
   lightReach = 1,
   showParcels = true,
   parcels = [],
+  hosts = [],
   onSelect,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({
-    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, onSelect,
+    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, hosts, onSelect,
   });
   stateRef.current = {
-    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, onSelect,
+    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, hosts, onSelect,
   };
 
   useEffect(() => {
@@ -499,6 +501,9 @@ export function GlobeCanvas({
     const parcelRoot = new THREE.Group();
     scene.add(parcelRoot);
     const parcelLabels: HTMLDivElement[] = [];
+    const hostRoot = new THREE.Group();
+    scene.add(hostRoot);
+    const hostLabels: HTMLDivElement[] = [];
 
     scene.add(new THREE.AmbientLight(0x9eb6d4, 0.55));
     const sun = new THREE.DirectionalLight(0xfff1d2, 1.35);
@@ -1062,6 +1067,53 @@ export function GlobeCanvas({
         }
         parcelRoot.userData.key = parcelKey;
       }
+      const hostKey = `${state.layer}:${state.hosts.map((host) => `${host.id}:${host.status}`).join("|")}`;
+      if (hostRoot.userData.key !== hostKey) {
+        clearGroup(hostRoot);
+        for (const label of hostLabels) label.remove();
+        hostLabels.length = 0;
+        if (state.layer === "enhanced") {
+          for (const host of state.hosts) {
+            const group = new THREE.Group();
+            const pos = latLngToVector3(host.lat, host.lng, 1.03);
+            group.position.copy(pos);
+            group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
+            const glow = new THREE.Mesh(
+              new THREE.CircleGeometry(0.038, 20),
+              new THREE.MeshBasicMaterial({ color: 0xffe7a3, transparent: true, opacity: host.status === "active" ? 0.85 : 0.4, side: THREE.DoubleSide }),
+            );
+            glow.rotation.x = Math.PI / 2;
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.042, 0.052, 24),
+              new THREE.MeshBasicMaterial({ color: 0x7ee0d2, transparent: true, opacity: 0.95, side: THREE.DoubleSide }),
+            );
+            ring.rotation.x = Math.PI / 2;
+            group.add(glow, ring);
+            hostRoot.add(group);
+            const label = document.createElement("div");
+            label.className = "globe-label host-label";
+            label.textContent = host.name;
+            label.dataset.lat = String(host.lat);
+            label.dataset.lng = String(host.lng);
+            labelLayer.appendChild(label);
+            hostLabels.push(label);
+          }
+        }
+        hostRoot.userData.key = hostKey;
+      }
+      for (const label of hostLabels) {
+        const lat = Number(label.dataset.lat);
+        const lng = Number(label.dataset.lng);
+        const point = latLngToVector3(lat, lng, 1.1);
+        const facing = point.clone().normalize().dot(camera.position.clone().normalize());
+        if (facing < 0.1 || state.layer !== "enhanced") {
+          label.style.opacity = "0";
+        } else {
+          const projected = point.project(camera);
+          label.style.opacity = "1";
+          label.style.transform = `translate(${(projected.x * 0.5 + 0.5) * root.clientWidth}px, ${(-projected.y * 0.5 + 0.5) * root.clientHeight}px) translate(-50%, -190%)`;
+        }
+      }
       for (const label of parcelLabels) {
         const lat = Number(label.dataset.lat);
         const lng = Number(label.dataset.lng);
@@ -1168,9 +1220,11 @@ export function GlobeCanvas({
       clearGroup(adoptionGroup);
       clearGroup(aiRoot);
       clearGroup(parcelRoot);
+      clearGroup(hostRoot);
       for (const label of spreadLabels) label.remove();
       for (const label of aiLabels) label.remove();
       for (const label of parcelLabels) label.remove();
+      for (const label of hostLabels) label.remove();
       labelLayer.remove();
       root.removeChild(renderer.domElement);
     };

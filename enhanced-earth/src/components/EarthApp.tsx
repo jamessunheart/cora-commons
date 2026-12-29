@@ -7,6 +7,8 @@ import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoi
 import { builderRibbonOn, hallGlowOn } from "@/lib/mechanics";
 import { FoundersGallery } from "@/components/FoundersGallery";
 import { FirstPath } from "@/components/FirstPath";
+import { HostQr } from "@/components/HostQr";
+import { HOST_KINDS } from "@/lib/hostRules";
 import { readAgreement, saveAgreement } from "@/lib/agreement";
 import { cleanBuilderInvite } from "@/lib/firstPathRules";
 import type { WorldSnapshot } from "@/lib/types";
@@ -22,7 +24,7 @@ const PRINCIPLES = [
   "Keep decisions transparent and revertible.",
 ];
 
-const STEPS = ["Join", "My Legend", "Character", "Adopt", "Avatar", "AI", "AI Founders", "Mentor", "Vision", "World", "Parcels", "Improve the Game", "Meet Your Future", "News", "Sovereignty"] as const;
+const STEPS = ["Join", "My Legend", "Character", "Adopt", "Avatar", "AI", "AI Founders", "Mentor", "Vision", "World", "Hosts", "Parcels", "Improve the Game", "Meet Your Future", "News", "Sovereignty"] as const;
 type Step = (typeof STEPS)[number];
 
 const EMPTY_FUND = { points: 0, credits: 0, operatorPoints: 0 };
@@ -56,6 +58,11 @@ export function EarthApp() {
   const [builderInvite, setBuilderInvite] = useState("");
   const [pathSkipped, setPathSkipped] = useState(false);
   const [copiedBuilder, setCopiedBuilder] = useState(false);
+  const [hostCode, setHostCode] = useState("");
+  const [hostNameDraft, setHostNameDraft] = useState("");
+  const [hostKind, setHostKind] = useState("cafe");
+  const [hostRegion, setHostRegion] = useState("koh-phangan");
+  const [copiedHost, setCopiedHost] = useState("");
   const [authorName, setAuthorName] = useState("");
   const [covenantPrinciples, setCovenantPrinciples] = useState(" \n \n ");
   const [mission, setMission] = useState("");
@@ -111,6 +118,8 @@ export function EarthApp() {
     }
     const builder = cleanBuilderInvite(params.get("builder") ?? "");
     if (builder) setBuilderInvite(builder);
+    const host = (params.get("host") ?? "").trim().toLowerCase();
+    if (host) setHostCode(host);
     const local = readAgreement();
     refresh()
       .then((data) => {
@@ -123,6 +132,13 @@ export function EarthApp() {
           flyTo(data.avatar.lat, data.avatar.lng);
           const pending = code || window.localStorage.getItem("enhanced-earth-invite");
           if (pending) void act({ action: "spark-engage", code: pending });
+          if (host && data.signedIn) {
+            void act({ action: "host-join", hostCode: host }).then((next) => {
+              if (next?.avatar) flyTo(next.avatar.lat, next.avatar.lng);
+              setStep("Hosts");
+              setPanelOpen(true);
+            });
+          }
         } else if (data.characterName) {
           setStep("Avatar");
           setPanelOpen(true);
@@ -234,7 +250,7 @@ export function EarthApp() {
   }
 
   const unlocked = (item: Step) => {
-    if (item === "Join" || item === "News") return true;
+    if (item === "Join" || item === "News" || item === "Hosts") return true;
     if (!world?.agreedAt) return false;
     if (item === "Sovereignty" || item === "My Legend" || item === "Improve the Game" || item === "AI Founders") return true;
     if (!world.legendName) return false;
@@ -336,6 +352,13 @@ export function EarthApp() {
         futureBranches={step === "Meet Your Future" ? futures.branches : []}
         hallGlow={hallGlowOn(world?.builders?.flags ?? {})}
         showParcels={showParcels}
+        hosts={(world?.hosts ?? []).filter((host) => host.status === "active").map((host) => ({
+          id: host.id,
+          name: host.name,
+          lat: host.lat,
+          lng: host.lng,
+          status: host.status,
+        }))}
         parcels={(world?.parcels ?? []).map((parcel) => ({
           id: parcel.id,
           name: parcel.name,
@@ -365,6 +388,7 @@ export function EarthApp() {
           )}
           {world?.builders?.builderBadge && <p className="fine">Builder badge</p>}
           {world?.foundingFive && <p className="fine">Founding 5</p>}
+          {world?.partnerHost && <p className="fine">Partner Host</p>}
           <p className="fine parcel-disclaimer">Simulation only. No real ownership, securities or money.</p>
         </div>
         <div className="top-actions">
@@ -1280,6 +1304,94 @@ export function EarthApp() {
           </div>
         )}
 
+        {step === "Hosts" && (
+          <div className="stack">
+            <p className="eyebrow">Host Locations & Place Partnerships</p>
+            <h2>Spawn where people meet</h2>
+            <p className="lede">People show up off the street to collaborate. A host join code opens the first path with that place pre-selected.</p>
+            <p className="fine">Example hosts are placeholders, not real partners. No street addresses or contacts.</p>
+            {(world?.hosts ?? []).map((host) => {
+              const link = host.joinCode && typeof window !== "undefined"
+                ? `${window.location.origin}/?host=${encodeURIComponent(host.joinCode)}`
+                : "";
+              return (
+                <article key={host.id} className="mentor-card">
+                  <p className="eyebrow">{host.mark}</p>
+                  <h3>{host.name}</h3>
+                  <p className="fine">{host.kindLabel} · {host.regionLabel} · {host.status}</p>
+                  <p className="fine">Joined: {host.joined.length ? host.joined.map((person) => person.name).join(", ") : "nobody yet"}</p>
+                  <p className="fine">Host points {host.pointsEarned} · upkeep {host.upkeepPaid} · Support Flow surplus {host.surplus}. Illustrative.</p>
+                  {host.localMissions.map((mission) => (
+                    <p key={mission.id} className="fine">Local mission: {mission.goal} · {mission.status}{mission.example ? " · example" : ""}</p>
+                  ))}
+                  <p className="fine">
+                    In-person mission: meet 2 players at this host to unlock a shared build.
+                    {host.sharedBuild ? " Shared build placed." : host.sharedBuildOpen ? " Unlocked." : ` ${host.joinCount} joined.`}
+                  </p>
+                  {host.joinCode && (
+                    <>
+                      <p className="fine">Join code {host.joinCode}</p>
+                      {link && <HostQr value={link} />}
+                      <button
+                        type="button"
+                        className="choice"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(link);
+                          setCopiedHost(host.id);
+                        }}
+                      >
+                        {copiedHost === host.id ? "Host link copied" : "Copy host link"}
+                      </button>
+                    </>
+                  )}
+                  {world?.signedIn && world.avatar && host.joinCode && (
+                    <button type="button" className="primary" disabled={busy} onClick={() => act({ action: "host-join", hostCode: host.joinCode })}>
+                      Join this host
+                    </button>
+                  )}
+                  {host.sharedBuildOpen && !host.sharedBuild && world?.avatar && (
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "host-build", hostId: host.id })}>
+                      Place the shared build
+                    </button>
+                  )}
+                  {host.status === "proposed" && live?.levelId === "steward" && (
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "host-accept", hostId: host.id })}>
+                      Accept this host
+                    </button>
+                  )}
+                </article>
+              );
+            })}
+            {live?.levelId === "steward" ? (
+              <form
+                className="stack"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void act({ action: "host-propose", name: hostNameDraft, kind: hostKind, regionId: hostRegion });
+                }}
+              >
+                <p className="eyebrow">Propose a host</p>
+                <label>Host name<input value={hostNameDraft} onChange={(event) => setHostNameDraft(event.target.value)} maxLength={48} required /></label>
+                <label>
+                  Kind
+                  <select value={hostKind} onChange={(event) => setHostKind(event.target.value)}>
+                    {HOST_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Region
+                  <select value={hostRegion} onChange={(event) => setHostRegion(event.target.value)}>
+                    {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+                  </select>
+                </label>
+                <button type="submit" className="primary" disabled={busy}>Propose host</button>
+              </form>
+            ) : (
+              <p className="fine">Steward-level members can propose a host.</p>
+            )}
+          </div>
+        )}
+
         {step === "Parcels" && (
           <div className="stack">
             <p className="eyebrow">Parcels & AI Stewardship</p>
@@ -1542,6 +1654,8 @@ export function EarthApp() {
           ready={ready}
           busy={busy}
           invited={Boolean(builderInvite)}
+          hostCode={hostCode}
+          hostName={(world?.hosts ?? []).find((host) => host.joinCode === hostCode)?.name ?? ""}
           act={act}
           onSkip={() => { void skipFirstPath(); }}
           onLit={(lat, lng) => {

@@ -21,6 +21,8 @@ export function FirstPath({
   ready,
   busy,
   invited,
+  hostName,
+  hostCode,
   act,
   onSkip,
   onLit,
@@ -29,6 +31,8 @@ export function FirstPath({
   ready: boolean;
   busy: boolean;
   invited: boolean;
+  hostName: string;
+  hostCode: string;
   act: (action: Record<string, unknown>) => Promise<WorldSnapshot | null>;
   onSkip: () => void;
   onLit: (lat: number, lng: number) => void;
@@ -69,6 +73,7 @@ export function FirstPath({
       <div className="intro-card first-card">
         <p className="eyebrow">One World</p>
         {invited && <p className="fine">A builder invited you to One World.</p>}
+        {hostName && <p className="fine">You are joining at {hostName}.</p>}
         {step === "welcome" && (
           <>
             <h2>Become a Legend the future is meeting</h2>
@@ -163,7 +168,7 @@ export function FirstPath({
               className="primary"
               disabled={busy}
               onClick={async () => {
-                const data = await act({ action: "first-path-light" });
+                const data = await act({ action: "first-path-light", hostCode });
                 if (data?.avatar) onLit(data.avatar.lat, data.avatar.lng);
               }}
             >

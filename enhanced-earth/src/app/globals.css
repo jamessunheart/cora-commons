@@ -57,6 +57,16 @@ button, input, select { font: inherit; color: inherit; }
   transition: opacity 160ms ease;
 }
 
+.globe-label.host-label {
+  border-color: rgba(126, 224, 210, 0.8);
+  color: #d7fff8;
+}
+.host-qr {
+  width: 168px;
+  height: 168px;
+  border-radius: 12px;
+  background: #f7f1e6;
+}
 .globe-label.player {
   border-color: rgba(255, 220, 150, 0.8);
   color: #ffe7b0;

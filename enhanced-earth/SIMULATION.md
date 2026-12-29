@@ -40,6 +40,20 @@ There is no real money, and there are no crypto tokens, wallets, prices, or purc
 
 Phase 2 (requires legal setup and James's approval): any real-world asset link, ownership claim, or money movement stays closed until that legal setup exists and James approves it.
 
+## Host Locations & Place Partnerships
+
+People show up off the street to collaborate. Host Locations are spawn points for that. A host is a real-world kind of place: a cafe, a co-working space, a retreat, or a beach. The globe shows each host as a glowing spawn point. Hosts use a region label only. They carry no street address, business contact, or real partner name.
+
+Each active host has a join code and a QR. The link opens the first-60-seconds path with that host pre-selected. A walk-in player who finishes the path spawns there, and their point lights up at that location. A member who already has an avatar can open the same link and join the host.
+
+A Partner Host badge marks a member who joined a host. The host page shows who has joined, active local missions, and an in-person collaboration mission: meet 2 or more players at the host to unlock a shared build. The shared build is illustrative. It is not a real construction offer.
+
+Hosts earn points and pay upkeep from the activity they generate. A host's points are the upkeep paid by members who joined there, plus a small bonus when the shared build opens. Host upkeep is 2 illustrative points for each joined member. Surplus uses the existing Support Flow rule: half of what remains after upkeep. Every number is illustrative. There are no prices or payments.
+
+Steward-level members can propose a host. A proposed host stays proposed until a Steward accepts it. Acceptance creates the join code.
+
+Three seeded hosts are labeled Example host (placeholder, not a real partner). One of them is on Koh Phangan, Thailand.
+
 ## Ghosts and Legends
 
 Ghosts are unattached characters. They appear as translucent shimmering figures with a gentle trail. Adopting one solidifies the story. Earnings before attachment go to the World Fund. The attaching player starts fresh.
