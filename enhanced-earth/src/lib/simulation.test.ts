@@ -36,6 +36,9 @@ import {
   adoptionLinkColor,
   adoptionStory,
   aiDisplayName,
+  aiSurplusSupport,
+  humanUpkeepSupport,
+  splitSupport,
   nextRateWindow,
   futureImpact,
   simulatedFutures,
@@ -263,6 +266,16 @@ test("the story arc ends toward an optional Legacy Legend", () => {
   });
   assert.equal(arc[0]?.title, "The Legend of River");
   assert.match(arc.at(-1)?.events[0]?.summary ?? "", /optional/);
+});
+
+test("adoption support shares surplus and upkeep in illustrative points", () => {
+  assert.equal(aiSurplusSupport(10, 10), 0);
+  assert.equal(aiSurplusSupport(9, 10), 0);
+  assert.equal(aiSurplusSupport(15, 2), 6);
+  assert.equal(humanUpkeepSupport(2), 1);
+  assert.equal(humanUpkeepSupport(1), 0);
+  assert.deepEqual(splitSupport(5, 2), [3, 2]);
+  assert.deepEqual(splitSupport(0, 2), [0, 0]);
 });
 
 test("adoption links use gold when a human adopts and teal when an AI adopts", () => {

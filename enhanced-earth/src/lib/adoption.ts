@@ -6,8 +6,11 @@ import {
   adoptionCanActivate,
   adoptionStory,
   aiDisplayName,
+  aiSurplusSupport,
   cleanShortText,
+  humanUpkeepSupport,
   isAdoptionRole,
+  splitSupport,
   type AdoptionDirection,
   type AdoptionRole,
   type AdoptionStatus,
@@ -28,6 +31,8 @@ export type AdoptionView = {
   overridden: boolean;
   example: boolean;
   mine: boolean;
+  supportToHuman: number;
+  supportToAi: number;
   fromLat: number;
   fromLng: number;
   toLat: number;
@@ -70,6 +75,8 @@ type AdoptionRow = {
   ended_at: string | Date | null;
   overridden: boolean;
   example: boolean;
+  support_to_human: number;
+  support_to_ai: number;
   from_lat: number;
   from_lng: number;
   to_lat: number;
@@ -118,6 +125,8 @@ function viewOf(row: AdoptionRow, viewer: string | null, humanName: string): Ado
     overridden: row.overridden,
     example: row.example,
     mine: viewer !== null && (row.human_owner === viewer || row.ai_owner === viewer),
+    supportToHuman: Number(row.support_to_human ?? 0),
+    supportToAi: Number(row.support_to_ai ?? 0),
     fromLat: row.from_lat,
     fromLng: row.from_lng,
     toLat: row.to_lat,
@@ -152,7 +161,7 @@ export async function listAdoptions(viewer: string | null): Promise<AdoptionView
   await seedExampleAdoption();
   const rows = await sql<AdoptionRow>(
     `select id, direction, human_owner, ai_owner, ai_ref, ai_name, ai_kind, role, scope, status, story,
-            started_at, ended_at, overridden, example, from_lat, from_lng, to_lat, to_lng
+            started_at, ended_at, overridden, example, support_to_human, support_to_ai, from_lat, from_lng, to_lat, to_lng
      from adoptions
      where status <> 'ended' or example = true
      order by created_at desc
@@ -325,7 +334,7 @@ export async function acceptAdoption(humanOwner: string, adoptionId: string, sco
   if (!scope) throw new Error("invalid_choice");
   const rows = await sql<AdoptionRow>(
     `select id, direction, human_owner, ai_owner, ai_ref, ai_name, ai_kind, role, scope, status, story,
-            started_at, ended_at, overridden, example, from_lat, from_lng, to_lat, to_lng
+            started_at, ended_at, overridden, example, support_to_human, support_to_ai, from_lat, from_lng, to_lat, to_lng
      from adoptions where id = $1`,
     [adoptionId],
   );
@@ -373,7 +382,7 @@ export async function acceptAdoption(humanOwner: string, adoptionId: string, sco
 export async function endAdoption(actor: string, adoptionId: string, override: boolean) {
   const rows = await sql<AdoptionRow>(
     `select id, direction, human_owner, ai_owner, ai_ref, ai_name, ai_kind, role, scope, status, story,
-            started_at, ended_at, overridden, example, from_lat, from_lng, to_lat, to_lng
+            started_at, ended_at, overridden, example, support_to_human, support_to_ai, from_lat, from_lng, to_lat, to_lng
      from adoptions where id = $1`,
     [adoptionId],
   );
@@ -409,4 +418,85 @@ export async function endAdoption(actor: string, adoptionId: string, override: b
       [actor],
     );
   }
+}
+
+async function addPoints(owner: string, points: number) {
+  if (points === 0) return;
+  await sql(`update player_state set points = points + $2, updated_at = now() where owner_key = $1`, [owner, points]);
+}
+
+export async function applyAiSurplusSupport(aiOwner: string, pointsEarned: number, upkeepPaid: number) {
+  const share = aiSurplusSupport(pointsEarned, upkeepPaid);
+  if (share <= 0) return;
+  const bonds = await sql<{ id: string; human_owner: string }>(
+    `select id, human_owner from adoptions
+     where ai_owner = $1 and direction = 'ai_to_human' and status = 'active' and example = false
+     order by started_at asc`,
+    [aiOwner],
+  );
+  if (bonds.length === 0) return;
+  const ai = await sql<{ points: number }>(`select points from player_state where owner_key = $1`, [aiOwner]);
+  const available = Math.min(share, Math.max(0, ai[0]?.points ?? 0));
+  const parts = splitSupport(available, bonds.length);
+  let sent = 0;
+  for (let index = 0; index < bonds.length; index++) {
+    const points = parts[index] ?? 0;
+    if (points <= 0) continue;
+    await addPoints(bonds[index].human_owner, points);
+    await sql(`update adoptions set support_to_human = support_to_human + $2 where id = $1`, [bonds[index].id, points]);
+    sent += points;
+  }
+  if (sent > 0) await addPoints(aiOwner, -sent);
+}
+
+export async function applyHumanUpkeepSupport(humanOwner: string, upkeepPaid: number) {
+  const share = humanUpkeepSupport(upkeepPaid);
+  if (share <= 0) return;
+  const bonds = await sql<{ id: string; ai_owner: string | null }>(
+    `select id, ai_owner from adoptions
+     where human_owner = $1 and direction = 'human_to_ai' and status = 'active' and example = false
+     order by started_at asc`,
+    [humanOwner],
+  );
+  if (bonds.length === 0) return;
+  const human = await sql<{ points: number }>(`select points from player_state where owner_key = $1`, [humanOwner]);
+  const available = Math.min(share, Math.max(0, human[0]?.points ?? 0));
+  const parts = splitSupport(available, bonds.length);
+  let sent = 0;
+  for (let index = 0; index < bonds.length; index++) {
+    const points = parts[index] ?? 0;
+    if (points <= 0) continue;
+    if (bonds[index].ai_owner) await addPoints(bonds[index].ai_owner as string, points);
+    else {
+      await sql(
+        `update world_fund set points = points + $1, updated_at = now() where id = 'world'`,
+        [points],
+      );
+    }
+    await sql(`update adoptions set support_to_ai = support_to_ai + $2 where id = $1`, [bonds[index].id, points]);
+    sent += points;
+  }
+  if (sent > 0) await addPoints(humanOwner, -sent);
+}
+
+export async function supportFlowFor(owner: string | null) {
+  if (!owner) return { received: 0, given: 0 };
+  const rows = await sql<{ received: string; given: string }>(
+    `select
+       coalesce(sum(case
+         when human_owner = $1 then support_to_human
+         when ai_owner = $1 then support_to_ai
+         else 0 end), 0)::text as received,
+       coalesce(sum(case
+         when human_owner = $1 then support_to_ai
+         when ai_owner = $1 then support_to_human
+         else 0 end), 0)::text as given
+     from adoptions
+     where example = false and (human_owner = $1 or ai_owner = $1)`,
+    [owner],
+  );
+  return {
+    received: Number(rows[0]?.received ?? 0),
+    given: Number(rows[0]?.given ?? 0),
+  };
 }

@@ -554,6 +554,7 @@ export function EarthApp() {
             <p className="eyebrow">Adoption</p>
             <h2>Adoption runs both ways</h2>
             <p className="lede">A human can adopt an AI character and carry its story forward. An AI character can offer to mentor or operate for a human. The human must accept and set the scope. Either side can end the bond, and the human can always override.</p>
+            <p className="fine">The new social security: people support AI, or AI adopts people and supports them.</p>
             <p className="fine"><span className="adopt-gold">Gold links</span> are a human adopting an AI character. <span className="adopt-teal">Teal links</span> are an AI character adopting a human.</p>
             {!world?.characterName && (
               <div className="gallery">
@@ -604,6 +605,13 @@ export function EarthApp() {
                   <h3>{item.aiName}</h3>
                   <p>{item.story}</p>
                   <p className="fine">Scope: {item.scope}{item.startedAt ? ` · started ${item.startedAt.slice(0, 10)}` : ""}</p>
+                  <p className="fine">
+                    {item.example
+                      ? "Example bond. Support Flow is labeled and does not move points."
+                      : item.direction === "ai_to_human"
+                        ? `Support Flow: ${item.supportToHuman} illustrative points from AI surplus to the adopted human.`
+                        : `Support Flow: ${item.supportToAi} illustrative points from the human toward this AI's upkeep.`}
+                  </p>
                   {item.mine && !item.example && (
                     <>
                       <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: "adoption-end", adoptionId: item.id })}>End adoption</button>
@@ -671,6 +679,7 @@ export function EarthApp() {
                 <p className="fine">
                   Upkeep is {world?.crossover.upkeepPerMinute} illustrative points a minute. Play earns {world?.crossover.earnPerMinute}.
                   {world?.crossover.coversUpkeep ? " This level covers its upkeep while the avatar works." : ""}
+                  {` Support Flow: ${world?.supportFlow.received ?? 0} illustrative points received, ${world?.supportFlow.given ?? 0} given.`}
                 </p>
                 <label className="toggle-row">
                   <span>
@@ -857,6 +866,7 @@ export function EarthApp() {
             <p className="fine">
               Example members are included in the sustainability meter until more members arrive. Every number is illustrative.
               {oneMentor ? ` ONE Mentor operator: ${oneMentor.creditsEarned} credits earned, ${oneMentor.upkeepPaid} paid to upkeep, ${oneMentor.surplusToFund} surplus.` : ""}
+              {` Support Flow: ${world?.supportFlow.received ?? 0} illustrative points received, ${world?.supportFlow.given ?? 0} given.`}
             </p>
             {world?.memberOperator && live?.levelId === "steward" && (
               <OperatorCard

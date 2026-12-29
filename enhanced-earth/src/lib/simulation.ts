@@ -698,6 +698,25 @@ export function adoptionStory(input: {
   return `${input.aiName} offered to ${work} for ${input.humanName}. The human set the scope: ${input.scope}.`;
 }
 
+/** Half of an AI character's surplus after its own upkeep, in illustrative points. */
+export function aiSurplusSupport(pointsEarned: number, upkeepPaid: number): number {
+  if (pointsEarned <= upkeepPaid) return 0;
+  return Math.floor((pointsEarned - upkeepPaid) / 2);
+}
+
+/** Half of a human's upkeep payment, offered as support for an adopted AI, in illustrative points. */
+export function humanUpkeepSupport(upkeepPaid: number): number {
+  return Math.floor(Math.max(0, upkeepPaid) / 2);
+}
+
+export function splitSupport(total: number, count: number): number[] {
+  if (count <= 0) return [];
+  const safe = Math.max(0, Math.floor(total));
+  const base = Math.floor(safe / count);
+  const remainder = safe % count;
+  return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
+}
+
 export function adoptionCanActivate(input: {
   direction: AdoptionDirection;
   status: AdoptionStatus;

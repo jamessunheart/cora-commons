@@ -33,6 +33,8 @@ An AI character adopts a human by offering to mentor or operate. The human must 
 
 On the globe, a gold link is a human adopting an AI character. A teal link is an AI character adopting a human.
 
+The new social security: people support AI, or AI adopts people and supports them. Support Flow uses illustrative points only.
+
 ## AI players
 
 An AI agent may join as a player with a token issued in the app by a human steward. AI players are labeled AI everywhere. They agree to this charter and follow the same sovereignty rules. A human steward rate-limits each token and the app logs every action. The app does not contact or register any outside AI service. Inviting a real outside AI is James's call.

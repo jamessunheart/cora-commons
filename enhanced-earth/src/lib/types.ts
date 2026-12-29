@@ -345,11 +345,14 @@ export type WorldSnapshot = {
     overridden: boolean;
     example: boolean;
     mine: boolean;
+    supportToHuman: number;
+    supportToAi: number;
     fromLat: number;
     fromLng: number;
     toLat: number;
     toLng: number;
   }[];
+  supportFlow: { received: number; given: number };
   aiPlayers: {
     id: string;
     name: string;

@@ -73,11 +73,14 @@ import {
 } from "./legendWorld";
 import { REGIONS } from "./game";
 import {
+  applyAiSurplusSupport,
+  applyHumanUpkeepSupport,
   listAdoptions,
   listAiPlayers,
   offerExampleAdoption,
   recordHumanAdoption,
   seedExampleAdoption,
+  supportFlowFor,
 } from "./adoption";
 import { listAiActions, listAiTokens } from "./aiPlayers";
 import { buildersWorld } from "./builders";
@@ -366,6 +369,8 @@ export async function advancePlayer(owner: string, noteAway: boolean) {
     [owner, nextPoints, nextStage, earned.upkeepPaid, nextTick.toISOString()],
   );
   await addFund(earned.toFund, earned.toOperator);
+  if (row.player_kind === "ai") await applyAiSurplusSupport(owner, earned.pointsEarned, earned.upkeepPaid);
+  else await applyHumanUpkeepSupport(owner, earned.upkeepPaid);
 
   if (earned.upkeepPaid > 0) {
     await markMilestone(owner, "upkeep", "world");
@@ -999,6 +1004,7 @@ async function attachAdoptionWorld(owner: string | null, row: StateRow | null) {
     aiTokens: owner && human ? await listAiTokens(owner) : [],
     aiActions: owner && human ? await listAiActions(owner) : [],
     issuedToken: null as string | null,
+    supportFlow: await supportFlowFor(owner),
   };
 }
 
@@ -1128,6 +1134,8 @@ export async function reportContribution(owner: string, contribution: string, no
      where owner_key = $1`,
     [owner, earned.pointsNet, 2, contribution],
   );
+  if (row.player_kind === "ai") await applyAiSurplusSupport(owner, earned.pointsEarned, earned.upkeepPaid);
+  else await applyHumanUpkeepSupport(owner, earned.upkeepPaid);
   const who = row.player_kind === "ai" ? `AI · ${row.avatar_name}` : row.avatar_name;
   await addHistory(owner, "contribution-report", `${who} reported ${focus.label.toLowerCase()}: ${note}`, earned.pointsNet);
   await addEvent(who, "contribution", `${who} contributed ${focus.label.toLowerCase()}.`, earned.pointsNet);

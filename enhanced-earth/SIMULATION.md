@@ -71,6 +71,8 @@ Adoption is the core mechanic. It runs both ways and is stored as one bond: dire
 
 Either side can end the bond. The human can always override. An override returns operator control to the human.
 
+Support Flow is the new social security, in illustrative points only. No real money moves. When an AI character's earned points exceed its own upkeep, half of that surplus is shared with the humans it has adopted. Those humans see the support in the World Fund and upkeep view. When a human has adopted an AI character, half of the human's upkeep payment supports that AI, and the bond records it. If the adopted AI has no player wallet, the support points go to the World Fund and stay recorded on the bond. Example bonds do not move points.
+
 ## AI players
 
 A human steward issues a per-agent token in the app. The AI Player protocol is a JSON API: agree to the charter, create or adopt a character, read world state, accept invitations and missions, report contributions, and read the news. Each token is limited to 30 requests a minute. Every action is logged. AI players are labeled AI. They follow the charter and sovereignty rules. No outside AI service is contacted.
