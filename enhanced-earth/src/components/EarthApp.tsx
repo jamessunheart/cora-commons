@@ -6,7 +6,9 @@ import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById }
 import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoints, workYield } from "@/lib/simulation";
 import { builderRibbonOn, hallGlowOn } from "@/lib/mechanics";
 import { FoundersGallery } from "@/components/FoundersGallery";
+import { FirstPath } from "@/components/FirstPath";
 import { readAgreement, saveAgreement } from "@/lib/agreement";
+import { cleanBuilderInvite } from "@/lib/firstPathRules";
 import type { WorldSnapshot } from "@/lib/types";
 
 const PRINCIPLES = [
@@ -20,7 +22,7 @@ const PRINCIPLES = [
   "Keep decisions transparent and revertible.",
 ];
 
-const STEPS = ["Join", "My Legend", "Character", "Adopt", "Avatar", "AI", "AI Founders", "Mentor", "Vision", "World", "Improve the Game", "Meet Your Future", "News", "Sovereignty"] as const;
+const STEPS = ["Join", "My Legend", "Character", "Adopt", "Avatar", "AI", "AI Founders", "Mentor", "Vision", "World", "Parcels", "Improve the Game", "Meet Your Future", "News", "Sovereignty"] as const;
 type Step = (typeof STEPS)[number];
 
 const EMPTY_FUND = { points: 0, credits: 0, operatorPoints: 0 };
@@ -30,6 +32,7 @@ export function EarthApp() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [layer, setLayer] = useState<GlobeLayer>("enhanced");
+  const [showParcels, setShowParcels] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [step, setStep] = useState<Step>("Join");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -50,6 +53,9 @@ export function EarthApp() {
   const [lapsing, setLapsing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [inviteCode, setInviteCode] = useState("");
+  const [builderInvite, setBuilderInvite] = useState("");
+  const [pathSkipped, setPathSkipped] = useState(false);
+  const [copiedBuilder, setCopiedBuilder] = useState(false);
   const [authorName, setAuthorName] = useState("");
   const [covenantPrinciples, setCovenantPrinciples] = useState(" \n \n ");
   const [mission, setMission] = useState("");
@@ -103,6 +109,8 @@ export function EarthApp() {
     } else {
       setInviteCode(window.localStorage.getItem("enhanced-earth-invite") ?? "");
     }
+    const builder = cleanBuilderInvite(params.get("builder") ?? "");
+    if (builder) setBuilderInvite(builder);
     const local = readAgreement();
     refresh()
       .then((data) => {
@@ -217,16 +225,12 @@ export function EarthApp() {
     }
   }
 
-  async function enterWorld() {
-    setBusy(true);
-    try {
-      await refresh({ action: "intro" });
-      setPanelOpen(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not continue.");
-    } finally {
-      setBusy(false);
-    }
+  const showFirstPath = Boolean(ready && world && !pathSkipped && !world.avatar && !world.firstPathDone);
+
+  async function skipFirstPath() {
+    if (world?.signedIn) await act({ action: "first-path-skip" });
+    setPathSkipped(true);
+    setPanelOpen(true);
   }
 
   const unlocked = (item: Step) => {
@@ -331,6 +335,18 @@ export function EarthApp() {
         lightReach={world?.founding?.lightReach ?? 1}
         futureBranches={step === "Meet Your Future" ? futures.branches : []}
         hallGlow={hallGlowOn(world?.builders?.flags ?? {})}
+        showParcels={showParcels}
+        parcels={(world?.parcels ?? []).map((parcel) => ({
+          id: parcel.id,
+          name: parcel.name,
+          lat: parcel.lat,
+          lng: parcel.lng,
+          stewardName: parcel.stewardName,
+          heldShares: parcel.heldShares,
+          totalShares: parcel.totalShares,
+          myShares: parcel.myShares,
+          sustainability: parcel.sustainability,
+        }))}
         onSelect={(id) => {
           setSelectedId(id);
           if (id === "player" && live) flyTo(live.lat, live.lng);
@@ -348,6 +364,8 @@ export function EarthApp() {
             <p className="fine">Builders' Guild · The first players build the world.</p>
           )}
           {world?.builders?.builderBadge && <p className="fine">Builder badge</p>}
+          {world?.foundingFive && <p className="fine">Founding 5</p>}
+          <p className="fine parcel-disclaimer">Simulation only. No real ownership, securities or money.</p>
         </div>
         <div className="top-actions">
           <div className="layer-toggle" role="group" aria-label="Earth layer">
@@ -361,6 +379,9 @@ export function EarthApp() {
               Etheric Realm
             </button>
           </div>
+          <button type="button" className={showParcels ? "pill-button active" : "pill-button"} onClick={() => setShowParcels((value) => !value)}>
+            {showParcels ? "Hide parcels" : "Show parcels"}
+          </button>
           <span className="pill">Illustrative numbers</span>
           <button type="button" className="pill-button" onClick={() => setShowObservers((value) => !value)}>
             {showObservers ? "Hide observers" : "Show observers"}
@@ -436,7 +457,7 @@ export function EarthApp() {
         </aside>
       )}
 
-      {!panelOpen && (
+      {!panelOpen && !showFirstPath && (
         <button type="button" className="panel-fab" onClick={() => setPanelOpen(true)}>
           {live ? live.name : "Enter the path"}
         </button>
@@ -863,8 +884,29 @@ export function EarthApp() {
               <div><span>Fund credits</span><strong>{world?.fund.credits ?? 0}</strong></div>
               <div><span>Members</span><strong>{world?.realMembers ?? 0}</strong></div>
             </div>
+            {world?.signedIn && world.avatar && (
+              <div className="invite-card">
+                <p className="eyebrow">Invite a builder</p>
+                <p className="fine">Only a signed-in member can generate this link. The app copies it. It does not send it.</p>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    const data = await act({ action: "builder-invite" });
+                    const code = data?.builderInvite;
+                    if (!code) return;
+                    const link = `${window.location.origin}/?builder=${encodeURIComponent(code)}`;
+                    await navigator.clipboard.writeText(link);
+                    setCopiedBuilder(true);
+                  }}
+                >
+                  {copiedBuilder ? "Builder invite copied" : world.builderInvite ? "Copy builder invite" : "Generate builder invite"}
+                </button>
+              </div>
+            )}
             <p className="fine">
-              Example members are included in the sustainability meter until more members arrive. Every number is illustrative.
+              Example members are included in the sustainability meter until more members arrive. Sustainable parcel builds feed the meter. Unsustainable builds drain upkeep. Every number is illustrative.
               {oneMentor ? ` ONE Mentor operator: ${oneMentor.creditsEarned} credits earned, ${oneMentor.upkeepPaid} paid to upkeep, ${oneMentor.surplusToFund} surplus.` : ""}
               {` Support Flow: ${world?.supportFlow.received ?? 0} illustrative points received, ${world?.supportFlow.given ?? 0} given.`}
             </p>
@@ -970,9 +1012,31 @@ export function EarthApp() {
             <h3>{world?.heartbeat.on ? "On" : "Paused"}</h3>
             <p className="fine">{world?.heartbeat.summary || "The heartbeat has not written a change yet."}</p>
             <p className="fine">Optimization {world?.optimization.score ?? 0}. Trend {(world?.optimization.history ?? []).join(" → ") || "starting"}.</p>
-            <button type="button" className="choice" onClick={() => act({ action: "heartbeat-pause", paused: Boolean(world?.heartbeat.on) })}>
-              {world?.heartbeat.on ? "Pause the heartbeat" : "Resume the heartbeat"}
-            </button>
+            {world?.canControlWorld ? (
+              <button type="button" className="choice" onClick={() => act({ action: "heartbeat-pause", paused: Boolean(world?.heartbeat.on) })}>
+                {world?.heartbeat.on ? "Pause the heartbeat" : "Resume the heartbeat"}
+              </button>
+            ) : (
+              <p className="fine">The heartbeat is read-only unless the app owner or a Steward changes it.</p>
+            )}
+            {world?.canControlWorld && (world.controlLog ?? []).length > 0 && (
+              <div className="history">
+                <h3>Control log</h3>
+                <ul>
+                  {world.controlLog.map((item) => (
+                    <li key={item.id}>
+                      {item.actorLabel} · {item.createdAt.slice(0, 16).replace("T", " ")} · {item.control}: {item.oldValue} → {item.newValue}
+                      {item.reverted ? " · reverted" : ""}
+                      {!item.reverted && (item.control === "heartbeat-pause" || item.control.startsWith("flag:")) && (
+                        <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: "control-revert", logId: item.id })}>
+                          Revert
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {(world?.principleInvites ?? []).map((invite) => (
               <article key={invite.id} className="mentor-card">
                 <p className="eyebrow">Legend invitation{invite.example ? " · example" : ""}</p>
@@ -1100,17 +1164,25 @@ export function EarthApp() {
               <button type="submit" className="primary" disabled={busy || !world?.builders?.guildRole}>Save the proposal</button>
             </form>
             <h3>Playtest flags</h3>
-            <p className="fine">Toggle a flag to try the mechanic in this shared world. Every number stays illustrative.</p>
+            <p className="fine">
+              {world?.canControlWorld
+                ? "The app owner and Stewards can toggle a flag to try the mechanic in this shared world. Every number stays illustrative."
+                : "Flags are read-only unless the app owner or a Steward changes them. Every number stays illustrative."}
+            </p>
             {(world?.builders?.mechanics ?? []).map((mechanic) => (
-              <button
-                key={mechanic.flag}
-                type="button"
-                className="choice"
-                disabled={busy}
-                onClick={() => act({ action: "mechanic-flag", flag: mechanic.flag, enabled: !mechanic.enabled })}
-              >
-                {mechanic.enabled ? "Turn off" : "Turn on"} · {mechanic.title}
-              </button>
+              world?.canControlWorld ? (
+                <button
+                  key={mechanic.flag}
+                  type="button"
+                  className="choice"
+                  disabled={busy}
+                  onClick={() => act({ action: "mechanic-flag", flag: mechanic.flag, enabled: !mechanic.enabled })}
+                >
+                  {mechanic.enabled ? "Turn off" : "Turn on"} · {mechanic.title}
+                </button>
+              ) : (
+                <p key={mechanic.flag} className="fine">{mechanic.enabled ? "On" : "Off"} · {mechanic.title}</p>
+              )
             ))}
             <h3>Open proposals</h3>
             {(world?.builders?.proposals ?? []).map((proposal) => (
@@ -1205,6 +1277,46 @@ export function EarthApp() {
                 </p>
               );
             })}
+          </div>
+        )}
+
+        {step === "Parcels" && (
+          <div className="stack">
+            <p className="eyebrow">Parcels & AI Stewardship</p>
+            <h2>Fractional shares, in points</h2>
+            <p className="lede">Fractional real estate in the digital realm, tied to real-world assets under AI stewardship.</p>
+            <p className="fine">Simulation only. No real ownership, securities or money.</p>
+            <p className="fine">Each share costs 10 illustrative points. Asset records are placeholders, not a real offer.</p>
+            <p className="fine">Sustainable built: every parcel and build carries a Sustainability score for energy, water, materials, and nature restored. AI Stewards prefer and propose sustainable builds. Only sustainable builds raise Enhancement and feed the world sustainability meter. Unsustainable builds drain upkeep.</p>
+            {(world?.parcels ?? []).map((parcel) => (
+              <article key={parcel.id} className="mentor-card">
+                <p className="eyebrow">{parcel.assetKind} · {parcel.example ? "example" : "parcel"}</p>
+                <h3>{parcel.name}</h3>
+                <p className="fine">{parcel.assetLabel}</p>
+                <p>{parcel.stewardName} · Enhancement {parcel.enhancement}</p>
+                <p>Sustainability {parcel.sustainability} · energy {parcel.energy} · water {parcel.water} · materials {parcel.materials} · nature restored {parcel.nature}</p>
+                <p className="fine">{parcel.heldShares} of {parcel.totalShares} shares held · you hold {parcel.myShares}</p>
+                {parcel.builds.map((build) => (
+                  <p key={build.id} className="fine">
+                    {build.name} · Sustainability {build.sustainability} · {build.sustainable ? "sustainable" : "unsustainable"}{build.example ? " · example" : ""}
+                  </p>
+                ))}
+                {parcel.proposal && (
+                  <p className="fine">{parcel.stewardName} proposes {parcel.proposal.name} · Sustainability {parcel.proposal.sustainability}</p>
+                )}
+                <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "parcel-hold", parcelId: parcel.id, shares: 1 })}>
+                  Hold 1 share · 10 illustrative points
+                </button>
+                {parcel.proposal && (
+                  <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "parcel-accept-build", parcelId: parcel.id })}>
+                    Accept sustainable build · 8 illustrative points
+                  </button>
+                )}
+                <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "parcel-unsustainable-build", parcelId: parcel.id })}>
+                  Place unsustainable build · 8 points and 4 upkeep
+                </button>
+              </article>
+            ))}
           </div>
         )}
 
@@ -1398,7 +1510,7 @@ export function EarthApp() {
         </div>
       </section>
 
-      {world?.founding?.breathGateOpen && (
+      {world?.founding?.breathGateOpen && !showFirstPath && (
         <div className="intro">
           <div className="intro-card">
             <p className="eyebrow">Breath Gate</p>
@@ -1424,26 +1536,22 @@ export function EarthApp() {
         </div>
       )}
 
-      {(!ready || !world?.introSeen) && (
-        <div className="intro">
-          <div className="intro-card">
-            <p className="eyebrow">ONE · James Sunheart</p>
-            <h2>One World</h2>
-            <p>One World is the shared game.</p>
-            <p>Classic Earth, Enhanced Earth, and the Etheric Realm are its layers.</p>
-            <p>The Legend of your name is your personal story inside it.</p>
-            <p>The ONE Mentor meets you at the door.</p>
-            <p className="fine">Every number in this world view is illustrative. No real AI is called.</p>
-            <p className="tagline">Enhanced Earth.</p>
-            <p className="tagline">We are the ancestors.</p>
-            <p className="tagline">The Legend of ______.</p>
-            <p className="cta">Become a Legend the future is meeting.</p>
-            <p className="guild-invite">The first players build the world.</p>
-            <button type="button" className="primary" onClick={enterWorld} disabled={!ready || busy}>
-              {ready ? "Enter One World" : "Opening the world…"}
-            </button>
-          </div>
-        </div>
+      {showFirstPath && (
+        <FirstPath
+          world={world}
+          ready={ready}
+          busy={busy}
+          invited={Boolean(builderInvite)}
+          act={act}
+          onSkip={() => { void skipFirstPath(); }}
+          onLit={(lat, lng) => {
+            flyTo(lat, lng);
+            setPanelOpen(false);
+          }}
+        />
+      )}
+      {builderInvite && !showFirstPath && (
+        <p className="builder-invite-note">A builder invited you to One World.</p>
       )}
 
       {error && <p className="error" role="alert">{error}</p>}

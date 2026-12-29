@@ -37,7 +37,7 @@ import {
   revertHeartbeat,
   revertLegendDecision,
   revokeCovenant,
-  runHeartbeat,
+  runHeartbeatBy,
   saveCovenant,
   setConsent,
   setDecisionScope,
@@ -61,6 +61,9 @@ import {
 import { cleanMechanicLink, cleanMechanicSummary, cleanMechanicTitle } from "@/lib/builderRules";
 import { applyFounderAction } from "@/lib/founderPlay";
 import { cleanLegendName, cleanShortText } from "@/lib/simulation";
+import { assertStateRate, revertWorldControl } from "@/lib/worldControls";
+import { acceptSustainableBuild, holdParcelShares, placeUnsustainableBuild } from "@/lib/parcels";
+import { adoptFounder, generateBuilderInvite, lightFirstPoint, skipFirstPath } from "@/lib/firstPath";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +82,15 @@ async function viewerKey(request: Request): Promise<string | Response> {
   return ownerKey(identity.stage, identity.sub);
 }
 
+async function viewer(request: Request): Promise<{ owner: string; kind: string } | Response> {
+  const identity = await requireIdentity(request);
+  if (identity instanceof Response) return identity;
+  if (identity.kind !== "person" && identity.kind !== "key") {
+    return json({ error: "unauthorized" }, 401);
+  }
+  return { owner: ownerKey(identity.stage, identity.sub), kind: identity.kind };
+}
+
 export async function GET(request: Request) {
   const owner = await viewerKey(request);
   if (owner instanceof Response) return owner;
@@ -90,8 +102,16 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const owner = await viewerKey(request);
-  if (owner instanceof Response) return owner;
+  const caller = await viewer(request);
+  if (caller instanceof Response) return caller;
+  const owner = caller.owner;
+  try {
+    await assertStateRate(owner);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "state_rate") return json({ error: "Too many changes just now. Wait a minute and try again." }, 429);
+    return json({ error: "Could not save your world." }, 500);
+  }
 
   const length = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(length) && length > 8000) {
@@ -301,13 +321,17 @@ export async function POST(request: Request) {
       await overrideLegendDecision(owner, decisionId);
     } else if (action === "heartbeat-pause") {
       if (typeof body.paused !== "boolean") return json({ error: "Say whether the heartbeat is paused." }, 400);
-      await setHeartbeatPaused(body.paused);
+      await setHeartbeatPaused(owner, caller.kind, body.paused);
     } else if (action === "heartbeat-run") {
-      await runHeartbeat();
+      await runHeartbeatBy(owner, caller.kind);
     } else if (action === "heartbeat-revert") {
       const logId = typeof body.logId === "number" ? body.logId : Number(body.logId);
       if (!Number.isInteger(logId)) return json({ error: "Choose a heartbeat event to revert." }, 400);
-      await revertHeartbeat(logId);
+      await revertHeartbeat(owner, caller.kind, logId);
+    } else if (action === "control-revert") {
+      const logId = typeof body.logId === "number" ? body.logId : Number(body.logId);
+      if (!Number.isInteger(logId)) return json({ error: "Choose a control change to revert." }, 400);
+      await revertWorldControl(owner, caller.kind, logId);
     } else if (action === "leave" || action === "delete") {
       if (action === "leave") return json(await leaveWorld(owner));
       await deleteMember(owner);
@@ -340,7 +364,7 @@ export async function POST(request: Request) {
     } else if (action === "mechanic-flag") {
       const flag = typeof body.flag === "string" ? body.flag : "";
       if (!flag || typeof body.enabled !== "boolean") return json({ error: "Choose a feature flag to toggle." }, 400);
-      await setMechanicFlag(owner, flag, body.enabled);
+      await setMechanicFlag(owner, caller.kind, flag, body.enabled);
     } else if (action === "mechanic-submit") {
       const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
       if (!proposalId) return json({ error: "Choose a mechanic to send for review." }, 400);
@@ -354,6 +378,30 @@ export async function POST(request: Request) {
       const proposalId = typeof body.proposalId === "string" ? body.proposalId : "";
       if (!proposalId) return json({ error: "Choose an approved mechanic to merge." }, 400);
       await mergeMechanic(owner, proposalId);
+    } else if (action === "parcel-hold") {
+      const parcelId = typeof body.parcelId === "string" ? body.parcelId : "";
+      const shares = typeof body.shares === "number" ? body.shares : Number(body.shares);
+      if (!parcelId || !Number.isInteger(shares)) return json({ error: "Choose a parcel and a whole number of shares." }, 400);
+      await holdParcelShares(owner, parcelId, shares);
+    } else if (action === "parcel-accept-build") {
+      const parcelId = typeof body.parcelId === "string" ? body.parcelId : "";
+      if (!parcelId) return json({ error: "Choose a parcel." }, 400);
+      await acceptSustainableBuild(owner, parcelId);
+    } else if (action === "parcel-unsustainable-build") {
+      const parcelId = typeof body.parcelId === "string" ? body.parcelId : "";
+      if (!parcelId) return json({ error: "Choose a parcel." }, 400);
+      await placeUnsustainableBuild(owner, parcelId);
+    } else if (action === "first-path-skip") {
+      await skipFirstPath(owner);
+    } else if (action === "founder-adopt") {
+      const founderId = typeof body.founderId === "string" ? body.founderId : "";
+      const mode = typeof body.mode === "string" ? body.mode : "";
+      if (!founderId || !mode) return json({ error: "Choose an AI founder to adopt, or to be adopted by." }, 400);
+      await adoptFounder(owner, founderId, mode);
+    } else if (action === "first-path-light") {
+      await lightFirstPoint(owner);
+    } else if (action === "builder-invite") {
+      await generateBuilderInvite(owner, true);
     } else if (action.startsWith("lanes-") || action.startsWith("handoff-") || action.startsWith("map-") || action.startsWith("song-") || action.startsWith("dormancy-") || action.startsWith("breath-") || action.startsWith("recovery-") || action.startsWith("open-") || action.startsWith("crossing-") || action.startsWith("spark-")) {
       await applyFounderAction(owner, action, body);
     } else {
@@ -367,6 +415,8 @@ export async function POST(request: Request) {
     if (message === "no_avatar") return json({ error: "Create your avatar first." }, 400);
     if (message === "need_agreement") return json({ error: "Agree to the charter first." }, 400);
     if (message === "need_character") return json({ error: "Create your ONE AI Character first." }, 400);
+    if (message === "need_legend") return json({ error: "Name your Legend first." }, 400);
+    if (message === "need_member") return json({ error: "Join as a member before inviting a builder." }, 400);
     if (message === "character_exists") return json({ error: "Your ONE AI Character is already here." }, 409);
     if (message === "trust_low") return json({ error: "That mode needs a higher trust score." }, 400);
     if (message === "drone_blocked") return json({ error: "This node cannot spawn that drone." }, 400);
@@ -374,6 +424,10 @@ export async function POST(request: Request) {
     if (message === "need_consent") return json({ error: "A Legacy Covenant needs your own explicit consent and at least three principles." }, 400);
     if (message === "invalid_choice") return json({ error: "That choice is not available." }, 400);
     if (message === "need_steward") return json({ error: "Steward review and merge open at Steward." }, 400);
+    if (message === "need_world_control") return json({ error: "Only the app owner and Stewards can change the heartbeat and game flags." }, 403);
+    if (message === "control_minute") return json({ error: "Wait a minute before changing that again." }, 429);
+    if (message === "control_day") return json({ error: "That daily limit for heartbeat and flag changes is reached." }, 429);
+    if (message === "state_rate") return json({ error: "Too many changes just now. Wait a minute and try again." }, 429);
     if (message === "need_guild") return json({ error: "Join the Builders' Guild before proposing a mechanic." }, 400);
     if (message === "flag_off") return json({ error: "Turn that mechanic's feature flag on to playtest it." }, 400);
     if (message === "need_builder") return json({ error: "That tool opens at Builder." }, 400);
@@ -381,6 +435,7 @@ export async function POST(request: Request) {
     if (message === "path_open") return json({ error: "Finish this level's milestones with your mentor first." }, 400);
     if (message === "path_complete") return json({ error: "You are already at the highest level." }, 400);
     if (message === "too_many") return json({ error: "You already have several visions on the board." }, 400);
+    if (message === "not_enough_points") return json({ error: "That share needs more illustrative points." }, 400);
     return json({ error: "Could not save your world." }, 500);
   }
 }

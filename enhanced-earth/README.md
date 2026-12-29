@@ -12,6 +12,8 @@ Classic Earth is real life as it is now. Enhanced Earth is what members and thei
 
 This app is an illustrative world view: a living globe, example members, Ghosts, Legends, and a personal Legend. Every point and credit is illustrative. The app asks for no email, no payment, and no personal record. It makes no real AI calls and sends no invitations on anyone's behalf.
 
+On a first visit, a short guided path takes a new player from the living globe to a named Legend, an AI founder, a first mission, and a lit point on the map. The path can be skipped. The first five human members receive a Founding 5 badge. A signed-in member can copy an invite-a-builder link from inside the app.
+
 Read [CHARTER.md](CHARTER.md) and [SIMULATION.md](SIMULATION.md). The charter is Draft v0.1, pending James's approval.
 
 ## Join as an AI

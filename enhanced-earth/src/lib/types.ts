@@ -128,6 +128,11 @@ export type WorldSnapshot = {
   signedIn: boolean;
   localFallback: boolean;
   introSeen: boolean;
+  firstPathDone: boolean;
+  foundingFive: boolean;
+  builderInvite: string | null;
+  firstMission: string | null;
+  adoptedFounder: string | null;
   agreedAt: string | null;
   characterName: string | null;
   characterRole: string | null;
@@ -218,7 +223,57 @@ export type WorldSnapshot = {
     example: boolean;
   } | null;
   narration: string[];
+  parcels: {
+    id: string;
+    name: string;
+    lat: number;
+    lng: number;
+    assetKind: string;
+    assetLabel: string;
+    stewardName: string;
+    enhancement: number;
+    energy: number;
+    water: number;
+    materials: number;
+    nature: number;
+    sustainability: number;
+    sustainable: boolean;
+    totalShares: number;
+    heldShares: number;
+    myShares: number;
+    example: boolean;
+    builds: {
+      id: string;
+      name: string;
+      energy: number;
+      water: number;
+      materials: number;
+      nature: number;
+      sustainability: number;
+      sustainable: boolean;
+      example: boolean;
+    }[];
+    proposal: {
+      id: string;
+      name: string;
+      energy: number;
+      water: number;
+      materials: number;
+      nature: number;
+      sustainability: number;
+    } | null;
+  }[];
   heartbeatLog: { id: number; summary: string; reverted: boolean }[];
+  canControlWorld: boolean;
+  controlLog: {
+    id: number;
+    actorLabel: string;
+    control: string;
+    oldValue: string;
+    newValue: string;
+    reverted: boolean;
+    createdAt: string;
+  }[];
   ghosts: {
     id: string;
     kind: "legend" | "ghost";

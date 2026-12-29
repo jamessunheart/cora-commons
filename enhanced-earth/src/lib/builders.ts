@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
+import { assertCanControlWorld, assertControlRate, logWorldControl } from "./worldControls";
 import { flagMap, isMechanicFlag, MECHANICS } from "./mechanics";
 import { seedFoundingHall } from "./founderPlay";
 import {
@@ -171,14 +172,19 @@ export async function startMechanicPlaytest(owner: string, proposalId: string) {
   await sql(`update mechanic_proposals set status = $2 where id = $1`, [proposalId, status]);
 }
 
-export async function setMechanicFlag(owner: string, flag: string, enabled: boolean) {
-  await requireAvatar(owner);
+export async function setMechanicFlag(owner: string, kind: string, flag: string, enabled: boolean) {
+  await assertCanControlWorld(owner, kind);
   if (!isMechanicFlag(flag)) throw new Error("invalid_choice");
   await ensureFlags();
+  const current = await sql<{ enabled: boolean }>(`select enabled from mechanic_flags where flag = $1`, [flag]);
+  const wasEnabled = current[0]?.enabled ?? false;
+  if (wasEnabled === enabled) return;
+  await assertControlRate(owner, `flag:${flag}`);
   await sql(
     `update mechanic_flags set enabled = $2, updated_at = now() where flag = $1`,
     [flag, enabled],
   );
+  await logWorldControl(owner, `flag:${flag}`, wasEnabled ? "on" : "off", enabled ? "on" : "off");
 }
 
 export async function submitMechanicReview(owner: string, proposalId: string) {
@@ -235,10 +241,14 @@ export async function mergeMechanic(owner: string, proposalId: string) {
     [`hall_${randomUUID()}`, proposal.owner_key, proposal.author_name, proposal.title, proposal.id, BUILDER_MERGE_CREDITS],
   );
   if (proposal.feature_flag && isMechanicFlag(proposal.feature_flag)) {
+    const current = await sql<{ enabled: boolean }>(`select enabled from mechanic_flags where flag = $1`, [proposal.feature_flag]);
     await sql(
       `update mechanic_flags set enabled = true, updated_at = now() where flag = $1`,
       [proposal.feature_flag],
     );
+    if (!current[0]?.enabled) {
+      await logWorldControl(owner, `flag:${proposal.feature_flag}`, "off", "on");
+    }
   }
 }
 

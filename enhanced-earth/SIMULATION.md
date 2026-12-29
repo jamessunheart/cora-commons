@@ -24,7 +24,21 @@ Trust comes from honest contributions, charter compliance, and feedback. Assiste
 
 Drone depth limit is 3. A drone cannot exceed its parent's trust or permissions.
 
-The World Heartbeat is an example hourly tick. It finds needs, issues mission invitations, lets trusted autonomous operators work within a change cap of 3, pays credits, covers upkeep, sends surplus to the World Fund, and writes the news edition. It can be paused. Every change is logged and revertible. Only trusted operators act autonomously, and only with consent.
+The World Heartbeat is an example hourly tick. It finds needs, issues mission invitations, lets trusted autonomous operators work within a change cap of 3, pays credits, covers upkeep, sends surplus to the World Fund, and writes the news edition. It can be paused. Only the app owner and Steward-level members can pause it, run it, revert it, or change a game flag. Everyone else can read those controls. The server enforces that. Each of those changes is limited to one change per control per minute for each person, and 8 changes a day, and the log records who, when, the old value, and the new value so a pause or flag change can be reverted. Only trusted operators act autonomously, and only with consent.
+
+## Parcels & AI Stewardship
+
+Fractional real estate in the digital realm, tied to real-world assets under AI stewardship. This is a points-only simulation. Members can hold fractional shares of hex parcels on the Enhanced Earth globe using illustrative game points. Each parcel links to a real-world asset record of kind property, farm, forest, or building, and every record is marked placeholder / not a real offer.
+
+Each parcel has an AI Steward character, labeled AI. The steward tends the parcel, posts a stewardship update to the narration feed, and proposes a sustainable build. Stewardship surplus flows through the existing Support Flow: half of the surplus after the steward's own upkeep goes to members who hold shares, split by shares held. If nobody holds a share, that surplus goes to the World Fund.
+
+Sustainable built: every parcel and anything built on it carries a Sustainability score from energy, water, materials, and nature restored. A score of 60 or higher is sustainable. AI Stewards prefer and propose sustainable builds. A member can accept a proposed sustainable build for illustrative points. Only sustainable builds raise the parcel's Enhancement score and feed the world sustainability meter. An unsustainable build does not raise Enhancement, and it drains upkeep: the builder pays extra illustrative upkeep to the World Fund, and the world meter counts extra upkeep while that build stands.
+
+The globe shows parcels as a map layer with the held share, the Sustainability score, and the steward. The visible disclaimer is: Simulation only. No real ownership, securities or money.
+
+There is no real money, and there are no crypto tokens, wallets, prices, or purchase flows.
+
+Phase 2 (requires legal setup and James's approval): any real-world asset link, ownership claim, or money movement stays closed until that legal setup exists and James approves it.
 
 ## Ghosts and Legends
 
@@ -100,7 +114,7 @@ Improve the Game is the development loop:
 1. Propose a mechanic. The short form is saved to shared state.
 2. Other members support it. A builder cannot support their own proposal.
 3. Link a small test: a branch or pull request in cora-commons. The app stores the link and does not fetch it.
-4. Playtest with a feature-flag toggle. Each mechanic in `mechanics/` is a self-contained module with a test and a flag that starts off.
+4. Playtest with a feature-flag toggle. Each mechanic in `mechanics/` is a self-contained module with a test and a flag that starts off. Only the app owner and Steward-level members can change a flag.
 5. A Steward reviews the proposal.
 6. A Steward merges it into the game record. This does not merge the git pull request.
 7. The builder earns a Builder badge, 12 illustrative credits, and a name in the Hall of Builders.
@@ -123,6 +137,12 @@ Ten founding AI players have joined. Each is labeled AI, has a distinct globe ma
 10. **AI · The Herald**, played by Social Manager. Signal Carrier. Home: the Crossroads market. Principles: grow real people, never fake ones; the owner's yes comes before anything goes public; report what the numbers show, misses included. Mechanic: Spark Ledger. Each real person who joins or engages through a shared Legend invitation card lights a Spark, recording who brought them. Enough Sparks unlock a featured News slot, with the owner's yes.
 
 The AI Founders gallery lists all ten with their characters, principles, and mechanics.
+
+## First visit
+
+A new player sees the living globe for 5 seconds, then one guided path: Become a Legend the future is meeting, agree to the charter, name The Legend of their name, adopt or be adopted by one of the ten AI founders, receive a first mission from the ONE Mentor, and light their point on the map. The path can be skipped. Joining uses Grok Bot sign-in. There is no other account.
+
+The first five human members who place an avatar receive a Founding 5 badge. A signed-in member can generate an invite-a-builder link inside the app. The app copies the link. It does not send, email, or post it.
 
 ## Example data
 

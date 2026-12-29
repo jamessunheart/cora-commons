@@ -14,6 +14,15 @@ import {
   mentorById,
 } from "./examples";
 import { sql } from "./db";
+import { listParcels, parcelMeter, parcelNarration, parcelSupportFor, tendParcelsIfDue } from "./parcels";
+import { awardFoundingFive, firstPathSnapshot } from "./firstPath";
+import {
+  assertCanControlWorld,
+  assertControlRate,
+  canControlWorld,
+  listWorldControls,
+  logWorldControl,
+} from "./worldControls";
 import {
   AI_CHARACTER_HOME,
   CATCH_UP_CAP_SECONDS,
@@ -723,6 +732,7 @@ export async function loadWorld(owner: string | null, catchUp: boolean): Promise
   let row: StateRow | null = null;
   let earned: WorldSnapshot["earnedWhileAway"] = null;
   await advanceMentorOperators();
+  await tendParcelsIfDue();
   if (owner) {
     const advanced = catchUp ? await advancePlayer(owner, true) : { row: await ensurePlayer(owner), earned: null };
     row = advanced.row;
@@ -818,7 +828,14 @@ export async function loadWorld(owner: string | null, catchUp: boolean): Promise
           allowedModes: allowedOperatorModes(memberTrust(row)),
         }
       : null,
-    sustainability: sustainability(playing.map((item) => ({ levelId: item.membership_level, playForMe: item.play_for_me }))),
+    sustainability: await (async () => {
+      const meter = sustainability(playing.map((item) => ({ levelId: item.membership_level, playForMe: item.play_for_me })));
+      const parcels = await parcelMeter();
+      const earnPerMinute = meter.earnPerMinute + parcels.earn;
+      const upkeepPerMinute = meter.upkeepPerMinute + parcels.upkeep;
+      const ratio = upkeepPerMinute === 0 ? 1 : earnPerMinute / upkeepPerMinute;
+      return { ...meter, earnPerMinute, upkeepPerMinute, ratio, sustainable: ratio >= 1 };
+    })(),
     crossover: {
       earnPerMinute: Math.round(POINTS_PER_SECOND * 60),
       upkeepPerMinute: yieldNow.crossoverPerMinute,
@@ -921,8 +938,11 @@ async function worldExtras(owner: string | null, row: StateRow | null) {
       on: !(beat[0]?.paused ?? false),
     },
     news,
-    narration: await legendNarration(news?.headline, missions),
+    narration: [...(await legendNarration(news?.headline, missions)), ...(await parcelNarration())],
+    parcels: await listParcels(owner),
     heartbeatLog: log.map((item) => ({ id: Number(item.id), summary: item.summary, reverted: item.reverted })),
+    canControlWorld: await canControlWorld(owner),
+    controlLog: await listWorldControls(owner),
     ...(await attachLegendWorld(owner, row)),
   };
 }
@@ -989,6 +1009,7 @@ async function attachLegendWorld(owner: string | null, row: StateRow | null) {
     ...(await attachAdoptionWorld(owner, row)),
     builders: await buildersWorld(owner),
     founding: await foundingPlay(owner),
+    ...(await firstPathSnapshot(owner)),
   };
 }
 
@@ -1004,7 +1025,10 @@ async function attachAdoptionWorld(owner: string | null, row: StateRow | null) {
     aiTokens: owner && human ? await listAiTokens(owner) : [],
     aiActions: owner && human ? await listAiActions(owner) : [],
     issuedToken: null as string | null,
-    supportFlow: await supportFlowFor(owner),
+    supportFlow: await (async () => {
+      const flow = await supportFlowFor(owner);
+      return { received: flow.received + (await parcelSupportFor(owner)), given: flow.given };
+    })(),
   };
 }
 
@@ -1197,8 +1221,14 @@ export async function deleteMember(owner: string) {
   );
 }
 
-export async function setHeartbeatPaused(paused: boolean) {
+export async function setHeartbeatPaused(owner: string, kind: string, paused: boolean) {
+  await assertCanControlWorld(owner, kind);
+  const beat = await sql<{ paused: boolean }>(`select paused from world_heartbeat where id = 'world'`);
+  const wasPaused = beat[0]?.paused ?? false;
+  if (wasPaused === paused) return;
+  await assertControlRate(owner, "heartbeat-pause");
   await sql(`update world_heartbeat set paused = $1 where id = 'world'`, [paused]);
+  await logWorldControl(owner, "heartbeat-pause", wasPaused ? "paused" : "on", paused ? "paused" : "on");
 }
 
 export async function acceptMission(owner: string, missionId: string) {
@@ -1226,8 +1256,21 @@ export async function acceptMission(owner: string, missionId: string) {
   await addEvent(row.avatar_name, "mission", narrateMission(region?.name ?? "a region", row.character_name ?? row.avatar_name, "shared"), mission.credit_reward);
 }
 
-export async function revertHeartbeat(logId: number) {
+export async function revertHeartbeat(owner: string, kind: string, logId: number) {
+  await assertCanControlWorld(owner, kind);
+  await assertControlRate(owner, "heartbeat-revert");
+  const rows = await sql<{ reverted: boolean }>(`select reverted from heartbeat_log where id = $1`, [logId]);
+  if (!rows[0] || rows[0].reverted) throw new Error("invalid_choice");
   await sql(`update heartbeat_log set reverted = true where id = $1`, [logId]);
+  await logWorldControl(owner, "heartbeat-revert", "recorded", "reverted");
+}
+
+export async function runHeartbeatBy(owner: string, kind: string) {
+  await assertCanControlWorld(owner, kind);
+  await assertControlRate(owner, "heartbeat-run");
+  const beat = await sql<{ paused: boolean }>(`select paused from world_heartbeat where id = 'world'`);
+  await runHeartbeat();
+  await logWorldControl(owner, "heartbeat-run", beat[0]?.paused ? "paused" : "on", "ran");
 }
 
 async function runHeartbeatIfDue() {
@@ -1392,6 +1435,8 @@ export async function createAvatar(owner: string, name: string, regionId: string
   await markMilestone(owner, "avatar", "world");
   await addHistory(owner, "created", `${name} began a Moment in ${region.name}, offering ${focus.label.toLowerCase()}.`, 0);
   await addEvent(name, "created", `${name} placed an avatar in ${region.name}.`, 0);
+  await sql(`update player_state set first_path_done = true, updated_at = now() where owner_key = $1`, [owner]);
+  await awardFoundingFive(owner);
 }
 
 export async function updateAvatar(

@@ -151,7 +151,7 @@ h3 { font-size: 18px; }
 .layer-note {
   position: absolute;
   left: 18px;
-  top: 92px;
+  top: 158px;
   z-index: 2;
   max-width: min(320px, calc(100vw - 180px));
   margin: 0;
@@ -162,6 +162,15 @@ h3 { font-size: 18px; }
   line-height: 1.4;
   background: rgba(7, 6, 12, 0.72);
   text-shadow: 0 2px 16px rgba(0, 0, 0, 0.8);
+}
+
+.parcel-disclaimer {
+  max-width: min(280px, calc(100vw - 36px));
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 10px;
+  color: var(--ink);
+  background: rgba(7, 6, 12, 0.82);
 }
 
 .panel {
@@ -471,6 +480,64 @@ fieldset { border: 0; margin: 0; padding: 0; }
 }
 .legend-tagline { font-size: 22px; line-height: 1.25; }
 .intro-card .cta { color: var(--ink); font-size: 16px; }
+
+.first-path {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  padding: 16px 12px 20px;
+  pointer-events: none;
+}
+.first-path-globe {
+  align-items: start;
+  justify-items: end;
+  padding-top: 88px;
+}
+.first-path .intro-card,
+.first-path .choice,
+.first-path .text-button,
+.first-path a,
+.first-path input,
+.first-path button {
+  pointer-events: auto;
+}
+.first-card {
+  width: min(460px, 100%);
+  max-height: min(78dvh, 720px);
+  overflow: auto;
+}
+.first-card label {
+  display: grid;
+  gap: 6px;
+}
+.first-card input {
+  width: 100%;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+}
+.founder-pick {
+  display: grid;
+  gap: 8px;
+}
+.founder-pick .choice { width: 100%; }
+.builder-invite-note {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 72px;
+  z-index: 4;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(10, 9, 16, 0.82);
+  border: 1px solid var(--line);
+}
+.app.panel-open .builder-invite-note { display: none; }
 .branch-meter {
   height: 6px;
   border-radius: 999px;
@@ -530,7 +597,11 @@ fieldset { border: 0; margin: 0; padding: 0; }
     left: 12px;
     right: 12px;
     bottom: auto;
-    top: 214px;
+    top: 268px;
+    max-width: none;
+  }
+
+  .parcel-disclaimer {
     max-width: none;
   }
 
@@ -667,6 +738,11 @@ fieldset { border: 0; margin: 0; padding: 0; }
 
 .milestones li.done { color: var(--teal); }
 
+.pill-button.active {
+  background: linear-gradient(180deg, #f0d7a2, #d7a24d);
+  color: #2a1c08;
+}
+
 .pill-button {
   border: 1px solid var(--line);
   background: rgba(8, 8, 14, 0.55);
@@ -713,6 +789,10 @@ a.primary {
 }
 
 @media (max-width: 820px) {
+  .first-path { padding: 12px 10px 16px; }
+  .first-card { max-height: 72dvh; padding: 20px 16px; }
+  .first-path-globe { padding-top: 210px; }
+  .builder-invite-note { bottom: 68px; }
   .meters {
     left: 12px;
     bottom: 64px;

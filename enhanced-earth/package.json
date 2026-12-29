@@ -8,7 +8,7 @@
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/simulation.test.ts src/lib/builders.test.ts src/lib/founders.test.ts mechanics/*/mechanic.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/simulation.test.ts src/lib/builders.test.ts src/lib/founders.test.ts src/lib/worldControls.test.ts src/lib/parcelRules.test.ts src/lib/firstPathRules.test.ts mechanics/*/mechanic.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",
