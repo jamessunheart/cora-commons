@@ -50,7 +50,27 @@ try {
     if (member.example || member.ai) continue;
     assert.ok(member.name === "A Legend" || member.name === "A guest", member.name);
   }
-  console.log("signed-out /api/world hides join codes and host member names");
+  for (const mentor of body.mentors ?? []) {
+    if (mentor.example || mentor.kind !== "human") continue;
+    assert.equal(mentor.name, "Human mentor");
+  }
+  const claim = await fetch(`${base}/api/owner-claim`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.40" },
+    body: JSON.stringify({ token: "c".repeat(43) }),
+  });
+  assert.equal(claim.status === 400 || claim.status === 409 || claim.status === 410, true);
+  const admin = await fetch(`${base}/api/owner-claim-admin`, { headers: { "x-forwarded-for": "203.0.113.41" } });
+  const adminText = await admin.text();
+  assert.equal(adminText.includes("#claim="), false);
+  assert.equal(adminText.includes("claimUrl"), false);
+  let limited = false;
+  for (let hit = 0; hit < 14; hit += 1) {
+    const live = await fetch(`${base}/api/builders-live`, { headers: { "x-forwarded-for": "203.0.113.42" } });
+    if (live.status === 429) limited = true;
+  }
+  assert.equal(limited, true);
+  console.log("signed-out /api/world hides join codes, host member names, and human mentor names");
 } finally {
   if (child.pid) {
     try { process.kill(-child.pid, "SIGTERM"); } catch { child.kill("SIGTERM"); }

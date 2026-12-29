@@ -21,7 +21,7 @@ import { clearJoyFor, joyLiftFor, listJoyMoments } from "./joy";
 import { assertJoinsOpen, joinsPaused, listModerationLegends } from "./guest";
 import { isClaimedOwner } from "./ownerClaim";
 import { publicTextAllowed } from "./guestRules";
-import { publicLegendName } from "./reviewRules";
+import { publicLegendName, publicMentorName, viewerIsSignedOut } from "./reviewRules";
 import {
   assertCanControlWorld,
   assertControlRate,
@@ -149,6 +149,7 @@ type StateRow = {
   partner_host: boolean;
   guest: boolean;
   hidden: boolean;
+  public_display: boolean;
 };
 
 type HistoryRow = {
@@ -165,7 +166,7 @@ const STATE_COLUMNS = `intro_seen, agreed_at, avatar_name, region_id, contributi
   member_id, mentor_id, offers_mentor, character_name, character_role, operator_mode,
   operator_feedback, honest_contributions, consent_mentor, consent_operator, consent_drone,
   consent_autonomous, consent_missions, legend_guide, legend_name, player_kind,
-  host_id, spawn_lat, spawn_lng, partner_host, guest, hidden`;
+  host_id, spawn_lat, spawn_lng, partner_host, guest, hidden, public_display`;
 
 function levelOf(value: string): LevelId {
   return isLevelId(value) ? value : "explorer";
@@ -492,6 +493,7 @@ async function listMembers(signedOut: boolean, viewerId: string | null): Promise
         example: false,
         guest: Boolean(row.guest),
         mine: viewerId === avatar.memberId,
+        optedIn: Boolean(row.public_display),
       }),
       regionId: avatar.regionId,
       regionName: avatar.regionName,
@@ -586,7 +588,7 @@ async function listVisions(owner: string | null): Promise<WorldVision[]> {
   return [...real, ...examples].sort((a, b) => b.support - a.support);
 }
 
-async function mentorCatalog(): Promise<MentorView[]> {
+async function mentorCatalog(signedOut: boolean, viewerId: string | null): Promise<MentorView[]> {
   const accounts = await sql<{
     mentor_id: string;
     credits_earned: number;
@@ -641,7 +643,14 @@ async function mentorCatalog(): Promise<MentorView[]> {
     if (!avatar) continue;
     humans.push({
       id: avatar.memberId,
-      name: avatar.name,
+      name: publicMentorName({
+        signedOut,
+        name: avatar.name,
+        kind: "human",
+        example: false,
+        mine: viewerId === avatar.memberId,
+        optedIn: Boolean(row.public_display),
+      }),
       kind: "human",
       home: avatar.regionName,
       blurb: "A member who offered to guide others.",
@@ -736,11 +745,20 @@ async function charactersFor(viewer: PlayerAvatar | null, signedOut: boolean): P
         example: false,
         guest: Boolean(row.guest),
         mine: viewer?.memberId === row.member_id,
+        optedIn: Boolean(row.public_display),
       }),
       role,
       level: characterLevel(row.membership_level, row.points),
       story: `${row.player_kind === "ai" ? "AI player. " : ""}${characterStory({
-        name: row.character_name,
+        name: publicLegendName({
+          signedOut,
+          name: row.character_name,
+          ai: row.player_kind === "ai",
+          example: false,
+          guest: Boolean(row.guest),
+          mine: viewer?.memberId === row.member_id,
+          optedIn: Boolean(row.public_display),
+        }),
         role,
         levelId: row.membership_level,
         points: row.points,
@@ -778,8 +796,9 @@ export async function loadWorld(owner: string | null, catchUp: boolean, walkInCo
   const mentorIds = owner ? await mentorIdsFor(owner) : [];
   const avatar = row ? toAvatar(row, mentorIds) : null;
   const checked = owner ? await checkedIds(owner) : [];
-  const members = await listMembers(!owner, avatar?.memberId ?? null);
-  const mentors = await mentorCatalog();
+  const signedOut = viewerIsSignedOut(owner);
+  const members = await listMembers(signedOut, avatar?.memberId ?? null);
+  const mentors = await mentorCatalog(signedOut, avatar?.memberId ?? null);
   const visions = await listVisions(owner);
   const fundRows = await sql<{ points: number; credits: number; operator_points: number }>(
     `select points, credits, operator_points from world_fund where id = 'world'`,
@@ -809,7 +828,15 @@ export async function loadWorld(owner: string | null, catchUp: boolean, walkInCo
       if (!view) continue;
       mentees.push({
         id: view.memberId,
-        name: view.name,
+        name: publicLegendName({
+          signedOut,
+          name: view.name,
+          ai: mentee.player_kind === "ai",
+          example: false,
+          guest: Boolean(mentee.guest),
+          mine: false,
+          optedIn: Boolean(mentee.public_display),
+        }),
         levelId: view.levelId,
         milestones: milestoneViews(view.levelId, await checkedIds(mentee.owner_key)),
       });
@@ -826,6 +853,7 @@ export async function loadWorld(owner: string | null, catchUp: boolean, walkInCo
     wayfinder,
     signedIn: owner !== null && !owner.startsWith("guest:"),
     guest: Boolean(owner?.startsWith("guest:")),
+    publicDisplay: Boolean(row?.public_display),
     localFallback: false,
     introSeen: row?.intro_seen ?? false,
     agreedAt: row?.agreed_at ? new Date(row.agreed_at).toISOString() : null,
@@ -882,14 +910,17 @@ export async function loadWorld(owner: string | null, catchUp: boolean, walkInCo
     mentors,
     bonds: bondsFor(members, mentors, avatar),
     milestones: row?.agreed_at ? milestoneViews(avatar?.levelId ?? "explorer", checked) : [],
-    characters: await charactersFor(avatar, !owner),
+    characters: await charactersFor(avatar, signedOut),
     mentees,
     operatorLog: operatorLog.map((item) => ({
       summary: item.summary,
       toOperator: item.to_operator,
       toFund: item.to_fund,
     })),
-    events: events.map((item) => ({ summary: item.summary, example: item.example })),
+    events: events.map((item) => ({
+      summary: signedOut && !item.example ? "A Legend acted in the shared world." : item.summary,
+      example: item.example,
+    })),
     realMembers: members.length,
     visionSupport,
     realPoints,
@@ -997,7 +1028,7 @@ async function legendNarration(
   headline: string | undefined,
   missions: { regionName: string; pillarLabel: string }[],
 ) {
-  const extras = await legendExtras(null, null);
+  const extras = await legendExtras(null, null, true);
   const principleLine = extras.resonanceThreads[0]
     ? narrateLegendPrincipleLine(extras.resonanceThreads.find((thread) => thread.personName === "Maya") ?? extras.resonanceThreads[0])
     : "The Etheric Realm is quiet, and the Legends are listening.";
@@ -1026,7 +1057,7 @@ async function attachLegendWorld(owner: string | null, row: StateRow | null, wal
     avatarName: row.avatar_name,
     legendGuide: row.legend_guide,
     legendName: row.legend_name,
-  } : null);
+  } : null, viewerIsSignedOut(owner));
   const ghosts = await listGhosts();
   return {
     legendGuide: extras.legendGuide,
@@ -1053,7 +1084,7 @@ async function attachLegendWorld(owner: string | null, row: StateRow | null, wal
       resonanceMap: resonanceMapFor(ghost.id, extras.resonanceRows),
     })),
     ...(await attachAdoptionWorld(owner, row)),
-    builders: await buildersWorld(owner),
+    builders: await buildersWorld(owner, viewerIsSignedOut(owner)),
     founding: await foundingPlay(owner),
     ...(await firstPathSnapshot(owner)),
     hosts: await listHosts(owner, walkInCode),
@@ -1332,7 +1363,7 @@ export async function deleteMember(owner: string) {
        guild_role = null, builder_badge = false, founding_five = false, first_path_done = false,
        builder_invite = null, first_mission = null, adopted_founder = null,
        host_id = null, spawn_lat = null, spawn_lng = null, partner_host = false,
-       guest = false, hidden = false, claimed_at = null, host_name_public = false,
+       guest = false, hidden = false, claimed_at = null, host_name_public = false, public_display = false,
        deleted_at = now(), updated_at = now()
      where owner_key = $1`,
     [owner],
@@ -1649,7 +1680,7 @@ export async function submitGoal(owner: string, goal: string) {
 export async function pairMentor(owner: string, mentorId: string) {
   const row = await ensurePlayer(owner);
   if (!row.agreed_at) throw new Error("need_agreement");
-  const mentors = await mentorCatalog();
+  const mentors = await mentorCatalog(false, null);
   const mentor = mentors.find((item) => item.id === mentorId);
   if (!mentor) throw new Error("invalid_choice");
   if (mentor.id === row.member_id) throw new Error("invalid_choice");

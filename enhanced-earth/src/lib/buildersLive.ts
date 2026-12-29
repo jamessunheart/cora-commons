@@ -11,7 +11,7 @@ import {
   publicMarkdown,
   publicText,
 } from "./buildersLiveRules";
-import { publicTalkAuthor } from "./reviewRules";
+import { publicTalkAuthor, viewerIsSignedOut } from "./reviewRules";
 
 export type LiveBuilder = {
   id: string;
@@ -61,7 +61,11 @@ export type BuildersLiveSnapshot = {
 
 type CacheRow = { etag: string | null; body: string; fetched_at: string | Date };
 
-const memory = globalThis as unknown as { buildersLiveAt?: number; buildersLiveSnap?: BuildersLiveSnapshot };
+const memory = globalThis as unknown as {
+  buildersLiveAt?: number;
+  buildersLiveSnap?: BuildersLiveSnapshot;
+  buildersLiveInflight?: Promise<BuildersLiveSnapshot>;
+};
 
 function githubHeaders(etag?: string | null): HeadersInit {
   const headers: Record<string, string> = {
@@ -140,17 +144,17 @@ async function postMergeNews(pr: number, title: string, builder: string) {
   );
 }
 
-export async function loadBuildersLive(viewer: string | null): Promise<BuildersLiveSnapshot> {
+async function refreshBuildersLive(): Promise<BuildersLiveSnapshot> {
   if (memory.buildersLiveSnap && memory.buildersLiveAt && Date.now() - memory.buildersLiveAt < BUILDERS_LIVE_POLL_MS) {
-    return withTalk(memory.buildersLiveSnap, viewer);
+    return memory.buildersLiveSnap;
   }
   const cached = await sql<CacheRow>(`select etag, body, fetched_at from builders_live_cache where cache_key = 'snapshot'`);
   const age = cached[0] ? Date.now() - new Date(cached[0].fetched_at).getTime() : Number.POSITIVE_INFINITY;
   if (cached[0] && age < BUILDERS_LIVE_POLL_MS) {
     const snap = JSON.parse(cached[0].body) as BuildersLiveSnapshot;
     memory.buildersLiveSnap = snap;
-    memory.buildersLiveAt = Date.now();
-    return withTalk(snap, viewer);
+    memory.buildersLiveAt = new Date(cached[0].fetched_at).getTime();
+    return snap;
   }
   try {
     const snap = await pollBuildersLive();
@@ -161,11 +165,20 @@ export async function loadBuildersLive(viewer: string | null): Promise<BuildersL
     );
     memory.buildersLiveSnap = snap;
     memory.buildersLiveAt = Date.now();
-    return withTalk(snap, viewer);
+    return snap;
   } catch {
-    if (cached[0]) return withTalk(JSON.parse(cached[0].body) as BuildersLiveSnapshot, viewer);
-    return withTalk(emptySnapshot("GitHub is resting. The last public build view will return when the poll succeeds."), viewer);
+    if (cached[0]) return JSON.parse(cached[0].body) as BuildersLiveSnapshot;
+    return emptySnapshot("GitHub is resting. The last public build view will return when the poll succeeds.");
   }
+}
+
+export async function loadBuildersLive(viewer: string | null): Promise<BuildersLiveSnapshot> {
+  if (!memory.buildersLiveInflight) {
+    memory.buildersLiveInflight = refreshBuildersLive().finally(() => {
+      memory.buildersLiveInflight = undefined;
+    });
+  }
+  return withTalk(await memory.buildersLiveInflight, viewer);
 }
 
 function emptySnapshot(note: string): BuildersLiveSnapshot {
@@ -432,11 +445,15 @@ async function withTalk(snap: BuildersLiveSnapshot, viewer: string | null): Prom
      from builder_talk where hidden = false order by created_at desc limit 80`,
   );
   const talk: BuildersLiveSnapshot["talk"] = {};
+  const signedOut = viewerIsSignedOut(viewer);
   for (const row of rows) {
+    const opted = row.owner_key
+      ? await sql<{ public_display: boolean }>(`select public_display from player_state where owner_key = $1`, [row.owner_key])
+      : [];
     talk[row.builder_id] ??= [];
     talk[row.builder_id].push({
       id: row.id,
-      author: publicTalkAuthor(viewer === null, publicText(row.author_label)),
+      author: publicTalkAuthor(signedOut, publicText(row.author_label), Boolean(opted[0]?.public_display), Boolean(viewer && row.owner_key === viewer)),
       body: publicText(row.body),
       at: new Date(row.created_at).toISOString(),
       url: row.github_url,

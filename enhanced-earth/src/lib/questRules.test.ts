@@ -8,6 +8,7 @@ import {
   questCompleted,
   questIssueUrl,
   questReward,
+  QUEST_POLL_MS,
 } from "./questRules.ts";
 
 const hosts = [
@@ -49,4 +50,8 @@ test("take this quest links only to the public issue", () => {
   assert.equal(isPublicIssueUrl(questIssueUrl(12), 12), true);
   assert.equal(isPublicIssueUrl("https://example.com/issues/12", 12), false);
   assert.equal(builderOwnerKey("grok"), "ai:grok-wayfinder");
+});
+
+test("real quests reuse one GitHub poll for five minutes", () => {
+  assert.equal(QUEST_POLL_MS, 5 * 60_000);
 });

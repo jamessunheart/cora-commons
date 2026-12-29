@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 export const OWNER_CLAIM_HOUR_LIMIT = 8;
+export const OWNER_CLAIM_TTL_MS = 48 * 60 * 60 * 1000;
+export const OWNER_CLAIM_RETRIEVAL_HOUR_LIMIT = 8;
 
 export function hashSecret(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -20,6 +22,31 @@ export function claimTokenAllowed(token: string): boolean {
 
 export function claimAttemptAllowed(hits: number): boolean {
   return hits < OWNER_CLAIM_HOUR_LIMIT;
+}
+
+export function claimRetrievalAllowed(hits: number): boolean {
+  return hits < OWNER_CLAIM_RETRIEVAL_HOUR_LIMIT;
+}
+
+export function claimStillOpen(input: {
+  ownerKey: string | null;
+  expiresAt: string | Date | null;
+  now?: number;
+}): boolean {
+  if (input.ownerKey) return false;
+  if (!input.expiresAt) return false;
+  return new Date(input.expiresAt).getTime() > (input.now ?? Date.now());
+}
+
+export const PUBLIC_APP_ORIGIN = "https://enhanced-earth.apps.grok.bot";
+
+export function claimOrigin(requestUrl: string, published: boolean): string {
+  if (published) return PUBLIC_APP_ORIGIN;
+  return new URL(requestUrl).origin;
+}
+
+export function claimLink(origin: string, token: string): string {
+  return `${origin}/#claim=${token}`;
 }
 
 /** Public apps do not send a person's signed-in identity, so no platform owner id is available here. */

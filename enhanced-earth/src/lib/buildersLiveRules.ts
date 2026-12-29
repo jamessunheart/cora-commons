@@ -1,7 +1,12 @@
 import { REGIONS } from "./game.ts";
 
 export const COMMONS_REPO = "jamessunheart/cora-commons";
-export const BUILDERS_LIVE_POLL_MS = 60_000;
+export const BUILDERS_LIVE_POLL_MS = 5 * 60_000;
+export const PUBLIC_GITHUB_MINUTE_LIMIT = 12;
+
+export function publicGithubReadAllowed(hits: number): boolean {
+  return hits < PUBLIC_GITHUB_MINUTE_LIMIT;
+}
 
 export type BuilderKind = "claude" | "chatgpt" | "grok" | "human";
 

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
+import { publicMemberLabel, viewerIsSignedOut } from "./reviewRules";
 import { assertCanControlWorld, assertControlRate, logWorldControl } from "./worldControls";
 import { flagMap, isMechanicFlag, MECHANICS } from "./mechanics";
 import { seedFoundingHall } from "./founderPlay";
@@ -256,7 +257,7 @@ export async function mergeMechanic(owner: string, proposalId: string) {
   }
 }
 
-export async function buildersWorld(owner: string | null) {
+export async function buildersWorld(owner: string | null, signedOut = viewerIsSignedOut(owner)) {
   await ensureFlags();
   await seedExamples();
   await seedFoundingHall();
@@ -266,10 +267,11 @@ export async function buildersWorld(owner: string | null) {
         [owner],
       )
     : [];
-  const proposals = await sql<ProposalRow & { supported_by_me: boolean }>(
+  const proposals = await sql<ProposalRow & { supported_by_me: boolean; public_display: boolean | null }>(
     `select p.*, exists(
         select 1 from mechanic_supports s where s.proposal_id = p.id and s.owner_key = $1
-      ) as supported_by_me
+      ) as supported_by_me,
+      (select public_display from player_state s where s.owner_key = p.owner_key) as public_display
      from mechanic_proposals p
      order by p.example asc, p.created_at desc
      limit 24`,
@@ -278,11 +280,17 @@ export async function buildersWorld(owner: string | null) {
   const flags = await sql<{ flag: string; enabled: boolean }>(`select flag, enabled from mechanic_flags`);
   const hall = await sql<{
     id: string;
+    owner_key: string | null;
     builder_name: string;
     mechanic_title: string;
     credits: number;
     example: boolean;
-  }>(`select id, builder_name, mechanic_title, credits, example from hall_of_builders order by created_at desc limit 24`);
+    public_display: boolean | null;
+  }>(`select h.id, h.owner_key, h.builder_name, h.mechanic_title, h.credits, h.example,
+            (select public_display from player_state s where s.owner_key = h.owner_key) as public_display
+     from hall_of_builders h
+     order by h.created_at desc
+     limit 24`);
   const role = mine[0]?.guild_role ?? null;
   return {
     guildRole: role,
@@ -300,7 +308,13 @@ export async function buildersWorld(owner: string | null) {
     })),
     proposals: proposals.map((proposal) => ({
       id: proposal.id,
-      authorName: proposal.author_name,
+      authorName: publicMemberLabel({
+        signedOut,
+        name: proposal.author_name,
+        example: proposal.example,
+        mine: Boolean(owner && proposal.owner_key === owner),
+        optedIn: Boolean(proposal.public_display),
+      }),
       title: proposal.title,
       summary: proposal.summary,
       status: proposal.status,
@@ -314,7 +328,13 @@ export async function buildersWorld(owner: string | null) {
     })),
     hall: hall.map((entry) => ({
       id: entry.id,
-      builderName: entry.builder_name,
+      builderName: publicMemberLabel({
+        signedOut,
+        name: entry.builder_name,
+        example: entry.example,
+        mine: Boolean(owner && entry.owner_key === owner),
+        optedIn: Boolean(entry.public_display),
+      }),
       mechanicTitle: entry.mechanic_title,
       credits: entry.credits,
       example: entry.example,

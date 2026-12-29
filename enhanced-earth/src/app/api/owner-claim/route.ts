@@ -37,6 +37,7 @@ export async function POST(request: Request) {
     if (session.cookie) headers.append("set-cookie", session.cookie);
     if (message === "claim_rate") return Response.json({ error: "Too many claim attempts. Try again later." }, { status: 429, headers });
     if (message === "claim_used") return Response.json({ error: "That claim link has already been used." }, { status: 409, headers });
+    if (message === "claim_expired") return Response.json({ error: "That claim link has expired." }, { status: 410, headers });
     return Response.json({ error: "That claim link is not valid." }, { status: 400, headers });
   }
 }

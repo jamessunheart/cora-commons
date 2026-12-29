@@ -42,11 +42,41 @@ export function publicLegendName(input: {
   example: boolean;
   guest: boolean;
   mine: boolean;
+  optedIn?: boolean;
 }): string {
-  if (!input.signedOut || input.mine || input.example || input.ai) return input.name;
+  if (!input.signedOut || input.mine || input.example || input.ai || input.optedIn) return input.name;
   return input.guest ? "A guest" : "A Legend";
 }
 
-export function publicTalkAuthor(signedOut: boolean, author: string): string {
-  return signedOut ? "A member" : author;
+export function publicMentorName(input: {
+  signedOut: boolean;
+  name: string;
+  kind: "human" | "ai";
+  example: boolean;
+  mine: boolean;
+  optedIn: boolean;
+}): string {
+  if (!input.signedOut || input.mine || input.example || input.kind === "ai" || input.optedIn) return input.name;
+  return "Human mentor";
+}
+
+export function viewerIsSignedOut(owner: string | null): boolean {
+  return !owner || owner.startsWith("guest:");
+}
+
+export function publicTalkAuthor(signedOut: boolean, author: string, optedIn = false, mine = false): string {
+  if (!signedOut || optedIn || mine) return author;
+  return "A member";
+}
+
+export function publicMemberLabel(input: {
+  signedOut: boolean;
+  name: string;
+  example: boolean;
+  mine: boolean;
+  optedIn: boolean;
+  fallback?: string;
+}): string {
+  if (!input.signedOut || input.mine || input.example || input.optedIn) return input.name;
+  return input.fallback ?? "A member";
 }

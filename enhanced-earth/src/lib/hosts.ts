@@ -188,7 +188,7 @@ export async function listHosts(viewer: string | null, walkInCode = ""): Promise
     const joinCount = joins.length;
     const pointsEarned = hostActivityPoints(Number(upkeepRows[0]?.upkeep ?? 0), row.bonus_points);
     const upkeepPaid = hostUpkeep(joinCount);
-    const signedOut = viewer === null;
+    const signedOut = viewer === null || viewer.startsWith("guest:");
     const hostSteward = viewer ? await isHostSteward(viewer, row.id, row) : false;
     const walkIn = Boolean(walkInCode && row.join_code && walkInCode === row.join_code);
     const visibleJoins = [];

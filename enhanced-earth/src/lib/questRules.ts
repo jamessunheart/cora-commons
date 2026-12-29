@@ -3,7 +3,7 @@ import { placeForIssue } from "./buildersLiveRules.ts";
 export const QUEST_LABELS = ["one-world", "ai-build"] as const;
 export const QUEST_REWARD_DEFAULT = 12;
 export const QUEST_REWARD_MAX = 40;
-export const QUEST_POLL_MS = 60_000;
+export const QUEST_POLL_MS = 5 * 60_000;
 export const COMMONS_QUEST_REPO = "jamessunheart/cora-commons";
 
 export type QuestHost = {

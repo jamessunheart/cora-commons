@@ -175,7 +175,8 @@ export function EarthApp() {
     const host = (params.get("host") ?? "").trim().toLowerCase();
     if (host) setHostCode(host);
     const local = readAgreement();
-    const claim = (params.get("claim") ?? "").trim();
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const claim = (hash.get("claim") ?? params.get("claim") ?? "").trim();
     const start = claim
       ? fetch("/api/owner-claim", {
           method: "POST",
@@ -184,6 +185,7 @@ export function EarthApp() {
         }).then(() => {
           const next = new URL(window.location.href);
           next.searchParams.delete("claim");
+          next.hash = "";
           window.history.replaceState({}, "", next.pathname + next.search);
         })
       : Promise.resolve();
@@ -240,7 +242,7 @@ export function EarthApp() {
       setBuildersLive(await response.json() as BuildersLiveView);
     }
     void loadBuilders();
-    const timer = window.setInterval(() => { void loadBuilders(); }, 60000);
+    const timer = window.setInterval(() => { void loadBuilders(); }, 300000);
     return () => {
       stop = true;
       window.clearInterval(timer);
@@ -255,7 +257,7 @@ export function EarthApp() {
       setRealQuests(await response.json() as RealQuestView);
     }
     void loadQuests();
-    const timer = window.setInterval(() => { void loadQuests(); }, 60000);
+    const timer = window.setInterval(() => { void loadQuests(); }, 300000);
     return () => {
       stop = true;
       window.clearInterval(timer);
@@ -2052,6 +2054,14 @@ export function EarthApp() {
                 />
               </label>
             ))}
+            <label className="toggle-row">
+              <span><strong>Show my name to visitors</strong><small>Off until you choose. Visitors otherwise see a role, not your name.</small></span>
+              <input
+                type="checkbox"
+                checked={world?.publicDisplay ?? false}
+                onChange={(event) => act({ action: "public-display", optedIn: event.target.checked })}
+              />
+            </label>
             <a className="primary" href="/api/export">Export everything</a>
             <button type="button" className="choice" onClick={() => act({ action: "leave" })}>Leave and take it with me</button>
             <button type="button" className="choice" onClick={() => act({ action: "delete" })}>Delete my data</button>

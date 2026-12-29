@@ -1,3 +1,4 @@
+import { sql } from "@/lib/db";
 import { cleanAvatarName, isContributionId, isRegionId } from "@/lib/game";
 import { assertGuestRate, clientIp, guestCookie, hashIp, resolvePlayer, setJoinsPaused, setLegendHidden } from "@/lib/guest";
 import { cleanGoal, cleanVisionTitle, isPillarId } from "@/lib/simulation";
@@ -424,6 +425,9 @@ export async function POST(request: Request) {
       const hostCode = typeof body.hostCode === "string" ? body.hostCode : "";
       if (!hostCode) return json({ error: "Open a host join code." }, 400);
       await joinHost(owner, hostCode);
+    } else if (action === "public-display") {
+      if (typeof body.optedIn !== "boolean") return json({ error: "Say whether your name may show to visitors." }, 400);
+      await sql(`update player_state set public_display = $2, updated_at = now() where owner_key = $1`, [owner, body.optedIn]);
     } else if (action === "host-name") {
       if (typeof body.optedIn !== "boolean") return json({ error: "Say whether your name may show at a host." }, 400);
       const { setHostNamePublic } = await import("@/lib/hosts");

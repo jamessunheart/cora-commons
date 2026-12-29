@@ -146,6 +146,7 @@ export type WorldSnapshot = {
   };
   signedIn: boolean;
   guest: boolean;
+  publicDisplay: boolean;
   pauseNewJoins: boolean;
   moderationLegends: { id: string; name: string; guest: boolean; hidden: boolean }[];
   localFallback: boolean;

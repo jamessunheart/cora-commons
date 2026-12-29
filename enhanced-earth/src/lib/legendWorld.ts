@@ -8,6 +8,7 @@ import {
   legendById,
 } from "./examples";
 import { sql } from "./db";
+import { publicMemberLabel, viewerIsSignedOut } from "./reviewRules";
 import {
   askLegendStub,
   covenantCanSave,
@@ -125,7 +126,7 @@ export async function legendExtras(owner: string | null, player: {
   avatarName: string | null;
   legendGuide: string | null;
   legendName: string | null;
-} | null) {
+} | null, signedOut = viewerIsSignedOut(owner)) {
   await seedLegendWorld();
   const resonanceRows = await sql<{
     legend_id: string;
@@ -134,7 +135,13 @@ export async function legendExtras(owner: string | null, player: {
     principle: string;
     work: string;
     example: boolean;
-  }>(`select legend_id, person_name, region_id, principle, work, example from legend_resonance order by created_at desc limit 40`);
+    owner_key: string | null;
+    public_display: boolean | null;
+  }>(`select r.legend_id, r.person_name, r.region_id, r.principle, r.work, r.example, r.owner_key,
+            (select public_display from player_state s where s.owner_key = r.owner_key) as public_display
+     from legend_resonance r
+     order by r.created_at desc
+     limit 40`);
 
   const ghosts = await sql<{ id: string; resonance: number }>(`select id, resonance from ghosts where kind = 'legend'`);
   const resonanceByLegend = new Map(ghosts.map((row) => [row.id, row.resonance]));
@@ -168,7 +175,18 @@ export async function legendExtras(owner: string | null, player: {
       )
     : [];
 
-  const threads = resonanceRows.flatMap((row) => {
+  const visibleResonance = resonanceRows.map((row) => ({
+    ...row,
+    person_name: publicMemberLabel({
+      signedOut,
+      name: row.person_name,
+      example: row.example,
+      mine: Boolean(owner && row.owner_key === owner),
+      optedIn: Boolean(row.public_display),
+      fallback: "A Legend",
+    }),
+  }));
+  const threads = visibleResonance.flatMap((row) => {
     const legend = legendById(row.legend_id);
     const from = legend ? regionById(legend.regionId) : null;
     const to = regionById(row.region_id);
@@ -226,7 +244,7 @@ export async function legendExtras(owner: string | null, player: {
       ? { scope: scopeRows[0].scope, projectName: scopeRows[0].project_name, optedIn: scopeRows[0].opted_in }
       : null,
     resonanceByLegend,
-    resonanceRows,
+    resonanceRows: visibleResonance,
   };
 }
 

@@ -42,7 +42,11 @@ export type RealQuestSnapshot = {
 
 type CacheRow = { etag: string | null; body: string; fetched_at: string | Date };
 
-const memory = globalThis as unknown as { realQuestsAt?: number; realQuestsSnap?: RealQuestSnapshot };
+const memory = globalThis as unknown as {
+  realQuestsAt?: number;
+  realQuestsSnap?: RealQuestSnapshot;
+  realQuestsInflight?: Promise<RealQuestSnapshot>;
+};
 
 function githubHeaders(etag?: string | null): HeadersInit {
   const headers: Record<string, string> = {
@@ -269,7 +273,7 @@ function emptySnapshot(note: string): RealQuestSnapshot {
   return { illustrative: true, polledAt: null, quests: [], lit: [], note };
 }
 
-export async function loadRealQuests(): Promise<RealQuestSnapshot> {
+async function refreshRealQuests(): Promise<RealQuestSnapshot> {
   if (memory.realQuestsSnap && memory.realQuestsAt && Date.now() - memory.realQuestsAt < QUEST_POLL_MS) {
     return memory.realQuestsSnap;
   }
@@ -278,7 +282,7 @@ export async function loadRealQuests(): Promise<RealQuestSnapshot> {
   if (cached[0] && age < QUEST_POLL_MS) {
     const snap = JSON.parse(cached[0].body) as RealQuestSnapshot;
     memory.realQuestsSnap = snap;
-    memory.realQuestsAt = Date.now();
+    memory.realQuestsAt = new Date(cached[0].fetched_at).getTime();
     return snap;
   }
   try {
@@ -322,4 +326,13 @@ export async function loadRealQuests(): Promise<RealQuestSnapshot> {
       })),
     };
   }
+}
+
+export async function loadRealQuests(): Promise<RealQuestSnapshot> {
+  if (!memory.realQuestsInflight) {
+    memory.realQuestsInflight = refreshRealQuests().finally(() => {
+      memory.realQuestsInflight = undefined;
+    });
+  }
+  return memory.realQuestsInflight;
 }
