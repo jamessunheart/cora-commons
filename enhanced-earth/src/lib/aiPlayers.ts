@@ -21,6 +21,12 @@ export async function issueAiToken(stewardOwner: string, agentName: string): Pro
     [stewardOwner],
   );
   if (!steward[0]?.agreed_at || steward[0].player_kind === "ai") throw new Error("need_agreement");
+  const active = await sql<{ n: number | string }>(
+    `select count(*)::int as n from ai_player_tokens where issued_by = $1 and revoked_at is null`,
+    [stewardOwner],
+  );
+  const { tokenIssueAllowed } = await import("./reviewRules");
+  if (!tokenIssueAllowed(Number(active[0]?.n ?? 0))) throw new Error("token_cap");
   const id = `tok_${randomUUID()}`;
   const token = `ow_${randomBytes(24).toString("base64url")}`;
   const ownerKey = `ai:${id}`;
@@ -83,8 +89,8 @@ export async function requireAiPlayer(request: Request, action: string): Promise
   if (!token || token.length > 120) {
     return Response.json({ error: "Send the AI player token as a Bearer token." }, { status: 401, headers: { "cache-control": "no-store" } });
   }
-  const rows = await sql<{ id: string; owner_key: string; revoked_at: string | Date | null }>(
-    `select id, owner_key, revoked_at from ai_player_tokens where token_hash = $1`,
+  const rows = await sql<{ id: string; owner_key: string; issued_by: string; revoked_at: string | Date | null }>(
+    `select id, owner_key, issued_by, revoked_at from ai_player_tokens where token_hash = $1`,
     [hashToken(token)],
   );
   const found = rows[0];
@@ -93,8 +99,8 @@ export async function requireAiPlayer(request: Request, action: string): Promise
   }
 
   const windows = await sql<{ window_start: string | Date; hits: number }>(
-    `select window_start, hits from ai_rate_windows where token_id = $1`,
-    [found.id],
+    `select window_start, hits from ai_issuer_rate where issued_by = $1`,
+    [found.issued_by],
   );
   const current = windows[0];
   const next = nextRateWindow(
@@ -103,10 +109,10 @@ export async function requireAiPlayer(request: Request, action: string): Promise
     current?.hits ?? 0,
   );
   await sql(
-    `insert into ai_rate_windows (token_id, window_start, hits)
+    `insert into ai_issuer_rate (issued_by, window_start, hits)
      values ($1, $2, $3)
-     on conflict (token_id) do update set window_start = excluded.window_start, hits = excluded.hits`,
-    [found.id, new Date(next.windowStart).toISOString(), next.hits],
+     on conflict (issued_by) do update set window_start = excluded.window_start, hits = excluded.hits`,
+    [found.issued_by, new Date(next.windowStart).toISOString(), next.hits],
   );
   await sql(
     `insert into ai_action_log (token_id, owner_key, action, detail) values ($1, $2, $3, $4)`,

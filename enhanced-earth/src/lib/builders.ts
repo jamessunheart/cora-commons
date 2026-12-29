@@ -202,6 +202,8 @@ export async function reviewMechanic(owner: string, proposalId: string, approve:
   const rows = await sql<ProposalRow>(`select * from mechanic_proposals where id = $1`, [proposalId]);
   const proposal = rows[0];
   if (!proposal || proposal.example) throw new Error("invalid_choice");
+  const { mayReviewOwnMechanic } = await import("./reviewRules");
+  if (!mayReviewOwnMechanic(proposal.owner_key, owner)) throw new Error("own_mechanic");
   const status = nextMechanicStatus(proposal.status, approve ? "approve" : "decline", proposal.support_count);
   if (!status) throw new Error("invalid_choice");
   await sql(
@@ -216,6 +218,8 @@ export async function mergeMechanic(owner: string, proposalId: string) {
   const rows = await sql<ProposalRow>(`select * from mechanic_proposals where id = $1`, [proposalId]);
   const proposal = rows[0];
   if (!proposal || proposal.example || proposal.merged_at) throw new Error("invalid_choice");
+  const { mayReviewOwnMechanic } = await import("./reviewRules");
+  if (!mayReviewOwnMechanic(proposal.owner_key, owner)) throw new Error("own_mechanic");
   const status = nextMechanicStatus(proposal.status, "merge", proposal.support_count);
   if (!status) throw new Error("invalid_choice");
   await sql(

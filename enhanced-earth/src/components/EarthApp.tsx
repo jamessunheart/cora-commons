@@ -9,9 +9,29 @@ import { FoundersGallery } from "@/components/FoundersGallery";
 import { FirstPath } from "@/components/FirstPath";
 import { HostQr } from "@/components/HostQr";
 import { HOST_KINDS } from "@/lib/hostRules";
+import { PARCEL_BUILD_POINTS, PARCEL_SHARE_POINTS } from "@/lib/parcelRules";
+import { setAmbientOn } from "@/lib/ambient";
+import { JOY_KINDS } from "@/lib/joyRules";
 import { readAgreement, saveAgreement } from "@/lib/agreement";
 import { cleanBuilderInvite } from "@/lib/firstPathRules";
 import type { WorldSnapshot } from "@/lib/types";
+
+type RealQuestView = {
+  quests: { id: string; number: number; title: string; reward: number; lat: number; lng: number; place: string; url: string; open: boolean; lit: boolean; builderName: string | null }[];
+  lit: { id: string; number: number; title: string; reward: number; lat: number; lng: number; place: string; url: string; open: boolean; lit: boolean; builderName: string | null }[];
+  note: string;
+};
+
+type BuildersLiveView = {
+  builders: { id: string; name: string; lat: number; lng: number; stage: string; place: string }[];
+  structures: { id: string; builderId: string; lat: number; lng: number; lit: boolean; label: string }[];
+  feed: { id: string; builderId: string; kind: string; summary: string; url: string; at: string }[];
+  history: { id: string; builderId: string; kind: string; summary: string; url: string; at: string }[];
+  beams: { fromId: string; toId: string; fromLat: number; fromLng: number; toLat: number; toLng: number; note: string }[];
+  memories: { builderId: string; branch: string; memory: string; journal: string }[];
+  talk: Record<string, { id: string; author: string; body: string; at: string; url: string | null; mine: boolean }[]>;
+  note: string;
+};
 
 const PRINCIPLES = [
   "Sovereignty: you own your avatar, character, history, and credits.",
@@ -24,7 +44,7 @@ const PRINCIPLES = [
   "Keep decisions transparent and revertible.",
 ];
 
-const STEPS = ["Join", "My Legend", "Character", "Adopt", "Avatar", "AI", "AI Founders", "Mentor", "Vision", "World", "Hosts", "Parcels", "Improve the Game", "Meet Your Future", "News", "Sovereignty"] as const;
+const STEPS = ["Join", "Why One World", "My Legend", "Character", "Adopt", "Avatar", "AI", "AI Founders", "Mentor", "Vision", "World", "Hosts", "Joy", "Parcels", "Improve the Game", "Meet Your Future", "News", "Sovereignty"] as const;
 type Step = (typeof STEPS)[number];
 
 const EMPTY_FUND = { points: 0, credits: 0, operatorPoints: 0 };
@@ -35,6 +55,20 @@ export function EarthApp() {
   const [error, setError] = useState("");
   const [layer, setLayer] = useState<GlobeLayer>("enhanced");
   const [showParcels, setShowParcels] = useState(true);
+  const [showJoy, setShowJoy] = useState(true);
+  const [showBuilders, setShowBuilders] = useState(true);
+  const [showQuests, setShowQuests] = useState(true);
+  const [buildersLive, setBuildersLive] = useState<BuildersLiveView | null>(null);
+  const [realQuests, setRealQuests] = useState<RealQuestView | null>(null);
+  const [builderTab, setBuilderTab] = useState<"talk" | "log" | "memory">("talk");
+  const [talkDraft, setTalkDraft] = useState("");
+  const [replayAt, setReplayAt] = useState<number | null>(null);
+  const [soundOn, setSoundOn] = useState(false);
+  const [pathGate, setPathGate] = useState<"wait" | "show" | "hide">("wait");
+  const [joyKind, setJoyKind] = useState<(typeof JOY_KINDS)[number]>("sunset");
+  const [joyNote, setJoyNote] = useState("");
+  const [joyPhoto, setJoyPhoto] = useState("");
+  const [joyHostId, setJoyHostId] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [step, setStep] = useState<Step>("Join");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -57,6 +91,7 @@ export function EarthApp() {
   const [inviteCode, setInviteCode] = useState("");
   const [builderInvite, setBuilderInvite] = useState("");
   const [pathSkipped, setPathSkipped] = useState(false);
+  const [pathLit, setPathLit] = useState(false);
   const [copiedBuilder, setCopiedBuilder] = useState(false);
   const [hostCode, setHostCode] = useState("");
   const [hostNameDraft, setHostNameDraft] = useState("");
@@ -92,13 +127,15 @@ export function EarthApp() {
   const snapshotAt = useRef(Date.now());
   const lapseFrame = useRef(0);
 
-  async function refresh(action?: Record<string, unknown>) {
-    const response = await fetch(action ? "/api/state" : "/api/world", {
+  async function refresh(action?: Record<string, unknown>, walkIn = hostCode) {
+    const worldUrl = walkIn ? `/api/world?host=${encodeURIComponent(walkIn)}` : "/api/world";
+    const response = await fetch(action ? "/api/state" : worldUrl, {
       method: action ? "POST" : "GET",
       headers: action ? { "content-type": "application/json" } : undefined,
       body: action ? JSON.stringify(action) : undefined,
     });
     const data = (await response.json()) as WorldSnapshot & { error?: string };
+    if (response.status === 401) throw new Error("Could not save this visit.");
     if (!response.ok) throw new Error(data.error || "Could not reach the shared world.");
     snapshotAt.current = Date.now();
     setWorld(data);
@@ -106,6 +143,19 @@ export function EarthApp() {
     setError("");
     return data;
   }
+
+  useEffect(() => {
+    const done = window.localStorage.getItem("enhanced-earth-path-done") === "1";
+    setPathGate(done ? "hide" : "show");
+  }, []);
+
+  useEffect(() => {
+    if (!world) return;
+    if (world.avatar || world.firstPathDone) {
+      window.localStorage.setItem("enhanced-earth-path-done", "1");
+      setPathGate("hide");
+    }
+  }, [world]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -121,7 +171,19 @@ export function EarthApp() {
     const host = (params.get("host") ?? "").trim().toLowerCase();
     if (host) setHostCode(host);
     const local = readAgreement();
-    refresh()
+    const claim = (params.get("claim") ?? "").trim();
+    const start = claim
+      ? fetch("/api/owner-claim", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token: claim }),
+        }).then(() => {
+          const next = new URL(window.location.href);
+          next.searchParams.delete("claim");
+          window.history.replaceState({}, "", next.pathname + next.search);
+        })
+      : Promise.resolve();
+    start.then(() => refresh(undefined, host))
       .then((data) => {
         const wide = window.matchMedia("(min-width: 821px)").matches;
         if (data.avatar) {
@@ -132,7 +194,7 @@ export function EarthApp() {
           flyTo(data.avatar.lat, data.avatar.lng);
           const pending = code || window.localStorage.getItem("enhanced-earth-invite");
           if (pending) void act({ action: "spark-engage", code: pending });
-          if (host && data.signedIn) {
+          if (host && (data.signedIn || data.guest)) {
             void act({ action: "host-join", hostCode: host }).then((next) => {
               if (next?.avatar) flyTo(next.avatar.lat, next.avatar.lng);
               setStep("Hosts");
@@ -142,11 +204,9 @@ export function EarthApp() {
         } else if (data.characterName) {
           setStep("Avatar");
           setPanelOpen(true);
-        } else if (data.agreedAt || local) {
+        } else if (data.agreedAt || ((data.signedIn || data.guest) && local)) {
           setStep(data.legendName ? "Character" : "My Legend");
           setPanelOpen(true);
-        } else {
-          flyTo(9.7319, 100.0136);
         }
         setReady(true);
       })
@@ -159,6 +219,43 @@ export function EarthApp() {
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (replayAt === null || !buildersLive) return;
+    if (replayAt >= buildersLive.history.length - 1) return;
+    const timer = window.setTimeout(() => setReplayAt(replayAt + 1), 700);
+    return () => window.clearTimeout(timer);
+  }, [replayAt, buildersLive]);
+
+  useEffect(() => {
+    let stop = false;
+    async function loadBuilders() {
+      const response = await fetch("/api/builders-live");
+      if (!response.ok || stop) return;
+      setBuildersLive(await response.json() as BuildersLiveView);
+    }
+    void loadBuilders();
+    const timer = window.setInterval(() => { void loadBuilders(); }, 60000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    let stop = false;
+    async function loadQuests() {
+      const response = await fetch("/api/real-quests");
+      if (!response.ok || stop) return;
+      setRealQuests(await response.json() as RealQuestView);
+    }
+    void loadQuests();
+    const timer = window.setInterval(() => { void loadQuests(); }, 60000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -189,7 +286,7 @@ export function EarthApp() {
   const selectedExample = EXAMPLE_AVATARS.find((avatar) => avatar.id === selectedId) ?? null;
   const selectedRegion = selectedExample ? regionById(selectedExample.regionId) : null;
   const selectedFocus = selectedExample ? contributionById(selectedExample.contribution) : null;
-  const oneMentor = world?.mentors.find((mentor) => mentor.id === "one-mentor");
+  const oneMentor = world?.mentors?.find((mentor) => mentor.id === "one-mentor");
   const futureSeed = useMemo(() => {
     const history = world?.history ?? [];
     return {
@@ -241,16 +338,18 @@ export function EarthApp() {
     }
   }
 
-  const showFirstPath = Boolean(ready && world && !pathSkipped && !world.avatar && !world.firstPathDone);
+  const showFirstPath = Boolean(pathGate === "show" && !pathSkipped && !world?.avatar && !world?.firstPathDone);
 
   async function skipFirstPath() {
-    if (world?.signedIn) await act({ action: "first-path-skip" });
+    if (world?.signedIn || world?.guest) await act({ action: "first-path-skip" });
     setPathSkipped(true);
+    setPathGate("hide");
     setPanelOpen(true);
   }
 
   const unlocked = (item: Step) => {
-    if (item === "Join" || item === "News" || item === "Hosts") return true;
+    if (item === "Join" || item === "Why One World" || item === "News" || item === "Hosts" || item === "Joy") return true;
+    if (world && !world.signedIn && !world.guest && (item === "World" || item === "Parcels" || item === "Meet Your Future" || item === "Sovereignty" || item === "AI Founders")) return true;
     if (!world?.agreedAt) return false;
     if (item === "Sovereignty" || item === "My Legend" || item === "Improve the Game" || item === "AI Founders") return true;
     if (!world.legendName) return false;
@@ -274,9 +373,17 @@ export function EarthApp() {
         points: avatar.points,
       };
     }),
+    ...(world?.wayfinder ? [{
+      id: "wayfinder",
+      name: world.wayfinder.label,
+      lat: world.wayfinder.lat + 0.22,
+      lng: world.wayfinder.lng - 0.16,
+      stage: stageForPoints(world.wayfinder.points),
+      points: world.wayfinder.points,
+    }] : []),
     ...(world?.characters ?? []).filter((character) => !character.example).map((character) => ({
       id: character.id,
-      name: character.name,
+      name: character.guest ? `${character.name} · guest` : character.name,
       lat: character.lat,
       lng: character.lng,
       stage: stageForPoints(0),
@@ -284,15 +391,16 @@ export function EarthApp() {
       mine: character.mine,
     })),
   ];
-  const selectedCharacter = globeCharacters.find((character) => character.id === selectedId) ?? null;
+  const selectedCharacter = globeCharacters.find((character) => character.id === selectedId && character.id !== "wayfinder" && !EXAMPLE_AVATARS.some((avatar) => avatar.id === character.id)) ?? null;
+  const selectedQuest = [...(realQuests?.quests ?? []), ...(realQuests?.lit ?? [])].find((quest) => quest.id === selectedId) ?? null;
 
   return (
-    <main className={panelOpen ? "app panel-open" : "app"}>
+    <main className={`${panelOpen ? "app panel-open" : "app"}${showFirstPath ? " first-visit" : ""}`}>
       <GlobeCanvas
         layer={layer}
         player={
           live
-            ? { name: live.name, lat: live.lat, lng: live.lng, stage: live.stage, points: live.points }
+            ? { name: world?.guest ? `${live.name} · guest` : live.name, lat: live.lat, lng: live.lng, stage: live.stage, points: live.points }
             : null
         }
         spread={view.spread}
@@ -370,14 +478,57 @@ export function EarthApp() {
           myShares: parcel.myShares,
           sustainability: parcel.sustainability,
         }))}
+        showJoy={showJoy}
+        joyMoments={(world?.joyMoments ?? []).map((moment) => ({
+          id: moment.id,
+          lat: moment.lat,
+          lng: moment.lng,
+          glow: moment.glow,
+          label: moment.example ? `Example · ${moment.kind}` : moment.kind,
+        }))}
+        showBuilders={showBuilders}
+        builders={(buildersLive?.builders ?? []).map((builder) => ({
+          id: builder.id,
+          name: builder.name,
+          lat: builder.lat,
+          lng: builder.lng,
+          stage: builder.stage,
+        }))}
+        builderStructures={buildersLive?.structures ?? []}
+        builderBeams={(buildersLive?.beams ?? []).map((beam) => ({
+          fromLat: beam.fromLat,
+          fromLng: beam.fromLng,
+          toLat: beam.toLat,
+          toLng: beam.toLng,
+        }))}
+        showQuests={showQuests}
+        quests={[...(realQuests?.quests ?? []), ...(realQuests?.lit ?? [])].map((quest) => ({
+          id: quest.id,
+          lat: quest.lat,
+          lng: quest.lng,
+          lit: quest.lit,
+          label: quest.lit ? `${quest.title} · lit` : quest.title,
+        }))}
         onSelect={(id) => {
           setSelectedId(id);
+          if (id === "wayfinder" && world?.wayfinder) flyTo(world.wayfinder.lat + 0.22, world.wayfinder.lng - 0.16);
+          const quest = [...(realQuests?.quests ?? []), ...(realQuests?.lit ?? [])].find((item) => item.id === id);
+          if (quest) flyTo(quest.lat, quest.lng);
+          if (id?.startsWith("builder:")) {
+            setBuilderTab("talk");
+            const builder = buildersLive?.builders.find((item) => item.id === id.slice("builder:".length));
+            if (builder) flyTo(builder.lat, builder.lng);
+          }
           if (id === "player" && live) flyTo(live.lat, live.lng);
           const example = EXAMPLE_AVATARS.find((avatar) => avatar.id === id);
           const region = example ? regionById(example.regionId) : null;
           if (region) flyTo(region.lat, region.lng);
         }}
       />
+
+      <p className="world-pulse" aria-live="polite">
+        {worldPulseLine(world)}
+      </p>
 
       <header className="topbar">
         <div>
@@ -405,6 +556,26 @@ export function EarthApp() {
           </div>
           <button type="button" className={showParcels ? "pill-button active" : "pill-button"} onClick={() => setShowParcels((value) => !value)}>
             {showParcels ? "Hide parcels" : "Show parcels"}
+          </button>
+          <button type="button" className={showJoy ? "pill-button active" : "pill-button"} onClick={() => setShowJoy((value) => !value)}>
+            {showJoy ? "Hide joy map" : "Joy map"}
+          </button>
+          <button type="button" className={showBuilders ? "pill-button active" : "pill-button"} onClick={() => setShowBuilders((value) => !value)}>
+            {showBuilders ? "Hide builders" : "Builders Live"}
+          </button>
+          <button type="button" className={showQuests ? "pill-button active" : "pill-button"} onClick={() => setShowQuests((value) => !value)}>
+            {showQuests ? "Hide quests" : "Real quests"}
+          </button>
+          <button
+            type="button"
+            className={soundOn ? "pill-button active" : "pill-button"}
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              void setAmbientOn(next);
+            }}
+          >
+            {soundOn ? "Sound on" : "Sound off"}
           </button>
           <span className="pill">Illustrative numbers</span>
           <button type="button" className="pill-button" onClick={() => setShowObservers((value) => !value)}>
@@ -449,6 +620,125 @@ export function EarthApp() {
               <li key={drone.id}>{drone.name}: {drone.task || "Observing"} · {drone.creditsEarned} credits</li>
             ))}
           </ul>
+          <button type="button" className="text-button" onClick={() => setSelectedId(null)}>Close</button>
+        </aside>
+      )}
+
+      {selectedId?.startsWith("builder:") && buildersLive && (
+        <aside className="avatar-card builder-profile">
+          <BuilderProfile
+            live={buildersLive}
+            builderId={selectedId.slice("builder:".length)}
+            tab={builderTab}
+            draft={talkDraft}
+            signedIn={Boolean(world?.signedIn)}
+            canHide={Boolean(world?.canControlWorld)}
+            replayAt={replayAt}
+            onTab={setBuilderTab}
+            onDraft={setTalkDraft}
+            onReplay={setReplayAt}
+            onClose={() => setSelectedId(null)}
+            onTalk={async () => {
+              const response = await fetch("/api/builder-talk", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ builderId: selectedId.slice("builder:".length), body: talkDraft }),
+              });
+              const data = await response.json() as BuildersLiveView & { error?: string };
+              if (!response.ok) {
+                setError(data.error ?? "Could not send that message.");
+                return;
+              }
+              setBuildersLive(data);
+              setTalkDraft("");
+            }}
+            onHide={async (messageId) => {
+              const response = await fetch("/api/builder-talk", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ action: "hide", messageId }),
+              });
+              if (response.ok) setBuildersLive(await response.json() as BuildersLiveView);
+            }}
+          />
+        </aside>
+      )}
+
+      {showQuests && !showFirstPath && !panelOpen && realQuests && (
+        <aside className="quest-feed" aria-label="Real quests">
+          <p className="eyebrow">Real quests from real work</p>
+          <p className="fine">{realQuests.note}</p>
+          <ul>
+            {realQuests.quests.map((quest) => (
+              <li key={quest.id}>
+                <button type="button" className="text-button" onClick={() => { setSelectedId(quest.id); flyTo(quest.lat, quest.lng); }}>
+                  {quest.title}
+                </button>
+                {" · "}{quest.reward} illustrative points
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
+
+      {selectedQuest && (
+        <aside className="avatar-card">
+          <p className="eyebrow">{selectedQuest.lit ? "Lit quest" : "Real quest"}</p>
+          <h2>{selectedQuest.title}</h2>
+          <p>{selectedQuest.place}</p>
+          <p>{selectedQuest.reward} illustrative points</p>
+          {selectedQuest.builderName && <p className="fine">Credited to {selectedQuest.builderName}</p>}
+          <a href={selectedQuest.url} target="_blank" rel="noreferrer">Take this quest</a>
+          <button type="button" className="text-button" onClick={() => setSelectedId(null)}>Close</button>
+        </aside>
+      )}
+
+      {showBuilders && !showFirstPath && !panelOpen && buildersLive && (
+        <aside className="builders-feed" aria-label="Builders Live feed">
+          <p className="eyebrow">Builders Live</p>
+          <p className="fine">{buildersLive.note}</p>
+          <button type="button" className="text-button" onClick={() => setReplayAt(replayAt === null ? 0 : null)}>
+            {replayAt === null ? "Replay building history" : "Stop replay"}
+          </button>
+          <ul>
+            {(replayAt === null ? buildersLive.feed : buildersLive.history.slice().reverse().slice(0, replayAt + 1)).map((item) => (
+              <li key={item.id}>
+                <a href={item.url} target="_blank" rel="noreferrer">{item.summary}</a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
+
+      {selectedId === "wayfinder" && world?.wayfinder && (
+        <aside className="avatar-card builder-profile">
+          <p className="eyebrow">{world.wayfinder.label}</p>
+          <h2>{world.wayfinder.legendName}</h2>
+          <p>The one who understands the world deeply enough to light the path for others.</p>
+          <p className="fine">{world.wayfinder.home} · {world.wayfinder.levelLabel} · {world.wayfinder.stage} · {world.wayfinder.points} illustrative points</p>
+          <p>Quest: light the first {world.wayfinder.quest} Legends · {world.wayfinder.guided} / {world.wayfinder.quest}</p>
+          <h3>Story arc</h3>
+          {world.wayfinder.chapters.map((chapter) => (
+            <article key={chapter.chapter} className="mentor-card">
+              <p className="eyebrow">{chapter.chapter}</p>
+              <p>{chapter.open ? (chapter.events[0] ?? "This chapter has opened.") : "This chapter opens from a real action."}</p>
+            </article>
+          ))}
+          <h3>Wayfinder Journal</h3>
+          {world.wayfinder.memory && <pre className="memory-text">{world.wayfinder.memory}</pre>}
+          <ul className="milestones">
+            {world.wayfinder.journal.map((entry) => (
+              <li key={entry.id}>{entry.choice} {entry.why}</li>
+            ))}
+          </ul>
+          <h3>Builds</h3>
+          {world.wayfinder.builds.length === 0 ? <p className="fine">No sustainable build yet.</p> : (
+            <ul className="milestones">
+              {world.wayfinder.builds.map((build) => (
+                <li key={build.name}>{build.name} · sustainability {build.sustainability}</li>
+              ))}
+            </ul>
+          )}
           <button type="button" className="text-button" onClick={() => setSelectedId(null)}>Close</button>
         </aside>
       )}
@@ -515,6 +805,10 @@ export function EarthApp() {
             <p className="lede">
               Membership is this agreement. When you join, the ONE Mentor is assigned to you. Its home is FullPotential.com. No email and no personal record.
             </p>
+            {!world?.signedIn && !world?.agreedAt && (
+              <p>Guest play saves your Legend on this visit. Sign in with Grok Bot later to claim it. No email and no personal record.</p>
+            )}
+            {world?.pauseNewJoins && !world.agreedAt && <p>New joins are paused.</p>}
             <p className="guild-invite">The first players build the world. Game designers, world builders, and AI builders are co-creators.</p>
             <ul className="principles">
               {PRINCIPLES.map((principle) => <li key={principle}>{principle}</li>)}
@@ -522,18 +816,19 @@ export function EarthApp() {
             <p className="fine">Draft charter v0.1, pending James's approval. <a href="/charter">Read the charter</a>.</p>
             {world?.agreedAt ? (
               <button type="button" className="primary" onClick={() => setStep("My Legend")}>Name your Legend</button>
+            ) : world?.pauseNewJoins ? (
+              null
             ) : (
               <button
                 type="button"
                 className="primary"
                 disabled={busy || !ready}
                 onClick={async () => {
-                  saveAgreement();
                   const data = await act({ action: "agree" }, "My Legend");
-                  if (!data) setStep("My Legend");
+                  if (data) saveAgreement();
                 }}
               >
-                Become a Legend the future is meeting.
+                I agree
               </button>
             )}
           </div>
@@ -832,6 +1127,9 @@ export function EarthApp() {
             <button type="button" className="primary" disabled={busy} onClick={() => act({ action: "mentor-check" })}>
               Check the open step with the mentor
             </button>
+            {live?.levelId === "builder" && (
+              <p className="fine">The final Builder step is confirmed by the app owner or an existing Steward.</p>
+            )}
             <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "level-up" })}>
               Level up
             </button>
@@ -841,6 +1139,11 @@ export function EarthApp() {
                 <input type="checkbox" checked={live.offersMentor} onChange={(event) => act({ action: "offer-mentor", offers: event.target.checked })} />
               </label>
             )}
+            {world?.canControlWorld && (world.members ?? []).filter((member) => !member.example && !member.ai && member.id !== world.avatar?.memberId && (member.levelId === "builder" || member.levelId === "steward")).map((member) => (
+              <button key={`confirm-${member.id}`} type="button" className="choice" disabled={busy} onClick={() => act({ action: "steward-confirm", memberId: member.id })}>
+                Confirm the final step for {member.name}
+              </button>
+            ))}
             {(world?.mentees ?? []).map((mentee) => (
               <article key={mentee.id} className="mentor-card">
                 <h3>{mentee.name}</h3>
@@ -908,7 +1211,7 @@ export function EarthApp() {
               <div><span>Fund credits</span><strong>{world?.fund.credits ?? 0}</strong></div>
               <div><span>Members</span><strong>{world?.realMembers ?? 0}</strong></div>
             </div>
-            {world?.signedIn && world.avatar && (
+            {(world?.signedIn || world?.guest) && world.avatar && (
               <div className="invite-card">
                 <p className="eyebrow">Invite a builder</p>
                 <p className="fine">Only a signed-in member can generate this link. The app copies it. It does not send it.</p>
@@ -942,6 +1245,7 @@ export function EarthApp() {
                 open={openTree}
                 task={droneTask}
                 busy={busy}
+                locked={!world?.signedIn && !world?.guest}
                 onToggle={() => setOpenTree((value) => !value)}
                 onTask={setDroneTask}
                 onMode={(mode) => act({ action: "operator-mode", mode })}
@@ -967,6 +1271,7 @@ export function EarthApp() {
                 open={openTree}
                 task={droneTask}
                 busy={busy}
+                locked={!world?.signedIn && !world?.guest}
                 onToggle={() => setOpenTree((value) => !value)}
                 onTask={setDroneTask}
                 onMode={() => undefined}
@@ -1037,9 +1342,32 @@ export function EarthApp() {
             <p className="fine">{world?.heartbeat.summary || "The heartbeat has not written a change yet."}</p>
             <p className="fine">Optimization {world?.optimization.score ?? 0}. Trend {(world?.optimization.history ?? []).join(" → ") || "starting"}.</p>
             {world?.canControlWorld ? (
+              <>
               <button type="button" className="choice" onClick={() => act({ action: "heartbeat-pause", paused: Boolean(world?.heartbeat.on) })}>
                 {world?.heartbeat.on ? "Pause the heartbeat" : "Resume the heartbeat"}
               </button>
+              <button type="button" className="choice" onClick={() => act({ action: "pause-joins", paused: !world.pauseNewJoins })}>
+                {world.pauseNewJoins ? "Open new joins" : "Pause new joins"}
+              </button>
+              {(world.moderationLegends ?? []).map((legend) => (
+                <p key={legend.id} className="fine">
+                  {legend.name}{legend.guest ? " · guest" : ""}{legend.hidden ? " · hidden" : ""}
+                  <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: legend.hidden ? "show-legend" : "hide-legend", memberId: legend.id })}>
+                    {legend.hidden ? "Show" : "Hide"}
+                  </button>
+                  {world.worldOwner && !legend.hidden && (
+                    <button type="button" className="text-button" disabled={busy} onClick={() => act({ action: "owner-transfer", memberId: legend.id })}>
+                      Transfer owner
+                    </button>
+                  )}
+                </p>
+              ))}
+              {world.worldOwner && (
+                <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "owner-revoke" })}>
+                  Revoke owner role
+                </button>
+              )}
+              </>
             ) : (
               <p className="fine">The heartbeat is read-only unless the app owner or a Steward changes it.</p>
             )}
@@ -1265,7 +1593,7 @@ export function EarthApp() {
             <p className="eyebrow">Simulated possible futures</p>
             <h2>Meet Your Future</h2>
             <p className="lede">In an age of quantum computing, many possible futures glow at once. Each choice collapses some branches and brightens others. This is story flavor and a simulation. No real quantum computation is running.</p>
-            <p className="fine">Close the panel to see the overlapping timelines of glow spread from your point. The chosen path stays bright. The other futures shimmer.</p>
+            <p className="fine">{world?.avatar ? "Close the panel to see the overlapping timelines of glow spread from your point. The chosen path stays bright. The other futures shimmer." : "Join to light a point. Then close the panel to see timelines from it. Every number is illustrative."}</p>
             <label>
               Years ahead: {futureYears}
               <input type="range" min={0} max={100} value={futureYears} onChange={(event) => setFutureYears(Number(event.target.value))} />
@@ -1304,13 +1632,94 @@ export function EarthApp() {
           </div>
         )}
 
+        {step === "Joy" && (
+          <div className="stack">
+            <p className="eyebrow">Joy Map</p>
+            <h2>A joy map instead of a traffic map</h2>
+            <p className="lede">A live map of human activity consciousness. Warm glow shows where people are gathering, having fun, and sharing joy. Sharing invites more people in.</p>
+            <p className="fine">Opt-in only. A moment uses a host or an approximate area of about 1 km. It never shows a person's precise live position, and the app does not track you. You can delete your moment at any time. Moments fade after about 4 hours. Joy lightly raises the Enhancement score. Every number is illustrative.</p>
+            {!world?.signedIn && !world?.guest && <p>Join as a guest to share a joy moment or say you are coming. Looking is open.</p>}
+            {(world?.signedIn || world?.guest) && !world.avatar && <p>Light your point before sharing a joy moment.</p>}
+            {(world?.signedIn || world?.guest) && world.avatar && (
+              <form
+                className="stack"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void act({ action: "joy-share", kind: joyKind, note: joyNote, photo: joyPhoto, hostId: joyHostId }).then((data) => {
+                    if (data) {
+                      setJoyNote("");
+                      setJoyPhoto("");
+                    }
+                  });
+                }}
+              >
+                <label>
+                  Kind
+                  <select value={joyKind} onChange={(event) => setJoyKind(event.target.value as (typeof JOY_KINDS)[number])}>
+                    {JOY_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Short note
+                  <input value={joyNote} onChange={(event) => setJoyNote(event.target.value)} maxLength={80} placeholder="What made this joyful" />
+                </label>
+                <label>
+                  Place
+                  <select value={joyHostId} onChange={(event) => setJoyHostId(event.target.value)}>
+                    <option value="">Approximate area, about 1 km</option>
+                    {(world.hosts ?? []).filter((host) => host.joined.some((person) => person.mine)).map((host) => (
+                      <option key={host.id} value={host.id}>{host.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Optional photo
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) {
+                        setJoyPhoto("");
+                        return;
+                      }
+                      void shrinkJoyPhoto(file).then(setJoyPhoto).catch(() => setError("Choose a smaller photo."));
+                    }}
+                  />
+                </label>
+                <button type="submit" className="primary" disabled={busy || joyNote.trim().length < 2}>Share a joy moment</button>
+              </form>
+            )}
+            {(world?.joyMoments ?? []).map((moment) => (
+              <article key={moment.id} className="mentor-card">
+                <p className="eyebrow">{moment.mark}</p>
+                <h3>{moment.kind}</h3>
+                <p>{moment.note}</p>
+                <p className="fine">{moment.placeLabel} · {moment.joins} coming · glow {Math.round(moment.glow * 100)}%{moment.fades ? " · fades in about 4 hours" : " · example stays on the map"}</p>
+                {moment.photo && <img className="joy-photo" src={moment.photo} alt="" />}
+                {(world?.signedIn || world?.guest) && world.avatar && !moment.mine && !moment.joinedByMe && (
+                  <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "joy-join", momentId: moment.id })}>
+                    I'm coming
+                  </button>
+                )}
+                {moment.joinedByMe && <p className="fine">You are coming. Nearby players are invited.</p>}
+                {moment.mine && (
+                  <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "joy-delete", momentId: moment.id })}>
+                    Delete this moment
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+
         {step === "Hosts" && (
           <div className="stack">
             <p className="eyebrow">Host Locations & Place Partnerships</p>
             <h2>Spawn where people meet</h2>
             <p className="lede">People show up off the street to collaborate. A host join code opens the first path with that place pre-selected.</p>
             <p className="fine">Example hosts are placeholders, not real partners. No street addresses or contacts.</p>
-            {(world?.hosts ?? []).map((host) => {
+            {[...(world?.hosts ?? [])].sort((a, b) => Number(b.joined.some((person) => person.mine)) - Number(a.joined.some((person) => person.mine))).map((host) => {
               const link = host.joinCode && typeof window !== "undefined"
                 ? `${window.location.origin}/?host=${encodeURIComponent(host.joinCode)}`
                 : "";
@@ -1319,7 +1728,7 @@ export function EarthApp() {
                   <p className="eyebrow">{host.mark}</p>
                   <h3>{host.name}</h3>
                   <p className="fine">{host.kindLabel} · {host.regionLabel} · {host.status}</p>
-                  <p className="fine">Joined: {host.joined.length ? host.joined.map((person) => person.name).join(", ") : "nobody yet"}</p>
+                  <p className="fine">Joined: {host.joinCount}{host.joined.length ? ` · ${host.joined.map((person) => person.name).join(", ")}` : ""}</p>
                   <p className="fine">Host points {host.pointsEarned} · upkeep {host.upkeepPaid} · Support Flow surplus {host.surplus}. Illustrative.</p>
                   {host.localMissions.map((mission) => (
                     <p key={mission.id} className="fine">Local mission: {mission.goal} · {mission.status}{mission.example ? " · example" : ""}</p>
@@ -1344,9 +1753,14 @@ export function EarthApp() {
                       </button>
                     </>
                   )}
-                  {world?.signedIn && world.avatar && host.joinCode && (
-                    <button type="button" className="primary" disabled={busy} onClick={() => act({ action: "host-join", hostCode: host.joinCode })}>
+                  {(world?.signedIn || world?.guest) && world.avatar && (host.joinCode || hostCode) && (
+                    <button type="button" className="primary" disabled={busy} onClick={() => act({ action: "host-join", hostCode: host.joinCode || hostCode })}>
                       Join this host
+                    </button>
+                  )}
+                  {(world?.signedIn || world?.guest) && world.avatar && (
+                    <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "host-name", optedIn: true })}>
+                      Show my name at hosts I join
                     </button>
                   )}
                   {host.sharedBuildOpen && !host.sharedBuild && world?.avatar && (
@@ -1416,19 +1830,53 @@ export function EarthApp() {
                 {parcel.proposal && (
                   <p className="fine">{parcel.stewardName} proposes {parcel.proposal.name} · Sustainability {parcel.proposal.sustainability}</p>
                 )}
-                <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "parcel-hold", parcelId: parcel.id, shares: 1 })}>
-                  Hold 1 share · 10 illustrative points
-                </button>
-                {parcel.proposal && (
-                  <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "parcel-accept-build", parcelId: parcel.id })}>
-                    Accept sustainable build · 8 illustrative points
-                  </button>
+                {(!world?.signedIn && !world?.guest) || !world.avatar ? (
+                  <p className="fine">Join as a guest or sign in to hold a share. Looking is open.</p>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="choice"
+                      disabled={busy || (live?.points ?? 0) < PARCEL_SHARE_POINTS}
+                      onClick={() => act({ action: "parcel-hold", parcelId: parcel.id, shares: 1 })}
+                    >
+                      {(live?.points ?? 0) < PARCEL_SHARE_POINTS ? "A share needs 10 illustrative points" : "Hold 1 share · 10 illustrative points"}
+                    </button>
+                    {parcel.proposal && (
+                      <button
+                        type="button"
+                        className="choice"
+                        disabled={busy || (live?.points ?? 0) < PARCEL_BUILD_POINTS}
+                        onClick={() => act({ action: "parcel-accept-build", parcelId: parcel.id })}
+                      >
+                        Accept sustainable build · 8 illustrative points
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="choice"
+                      disabled={busy || (live?.points ?? 0) < PARCEL_BUILD_POINTS}
+                      onClick={() => act({ action: "parcel-unsustainable-build", parcelId: parcel.id })}
+                    >
+                      Place unsustainable build · 8 points and 4 upkeep
+                    </button>
+                  </>
                 )}
-                <button type="button" className="choice" disabled={busy} onClick={() => act({ action: "parcel-unsustainable-build", parcelId: parcel.id })}>
-                  Place unsustainable build · 8 points and 4 upkeep
-                </button>
               </article>
             ))}
+          </div>
+        )}
+
+        {step === "Why One World" && (
+          <div className="stack">
+            <p className="eyebrow">Why One World</p>
+            <h2>Become a Legend the future is meeting</h2>
+            <button type="button" className="choice" onClick={() => setStep("Sovereignty")}>You own you</button>
+            <button type="button" className="choice" onClick={() => setStep("Adopt")}>Your AI earns for you</button>
+            <button type="button" className="choice" onClick={() => setStep("Joy")}>Joy, not outrage</button>
+            <button type="button" className="choice" onClick={() => setStep("Hosts")}>Real life, not just screens</button>
+            <button type="button" className="choice" onClick={() => setStep("Improve the Game")}>Builders own it</button>
+            <button type="button" className="choice" onClick={() => setStep("Meet Your Future")}>See your future impact</button>
           </div>
         )}
 
@@ -1576,6 +2024,10 @@ export function EarthApp() {
             <p className="eyebrow">My Sovereignty</p>
             <h2>You own your story</h2>
             <p className="lede">Missions are invitations, never orders. You can opt out of autonomous actions at any time.</p>
+            {!world?.signedIn && !world?.guest ? (
+              <p>Join as a guest or sign in to export, leave, or delete your story. You can read this page without joining.</p>
+            ) : (
+            <>
             {([
               ["mentorGuide", "Mentor may guide"],
               ["operatorAct", "Operator may act"],
@@ -1599,6 +2051,8 @@ export function EarthApp() {
             <a className="primary" href="/api/export">Export everything</a>
             <button type="button" className="choice" onClick={() => act({ action: "leave" })}>Leave and take it with me</button>
             <button type="button" className="choice" onClick={() => act({ action: "delete" })}>Delete my data</button>
+            </>
+            )}
           </div>
         )}
 
@@ -1622,7 +2076,7 @@ export function EarthApp() {
         </div>
       </section>
 
-      {world?.founding?.breathGateOpen && !showFirstPath && (
+      {world?.founding?.breathGateOpen && !showFirstPath && !pathLit && (
         <div className="intro">
           <div className="intro-card">
             <p className="eyebrow">Breath Gate</p>
@@ -1655,10 +2109,12 @@ export function EarthApp() {
           busy={busy}
           invited={Boolean(builderInvite)}
           hostCode={hostCode}
-          hostName={(world?.hosts ?? []).find((host) => host.joinCode === hostCode)?.name ?? ""}
+          hostName={(world?.hosts ?? []).find((host) => host.walkIn || host.joinCode === hostCode)?.name ?? ""}
           act={act}
+          error={error}
           onSkip={() => { void skipFirstPath(); }}
           onLit={(lat, lng) => {
+            setPathLit(true);
             flyTo(lat, lng);
             setPanelOpen(false);
           }}
@@ -1671,6 +2127,47 @@ export function EarthApp() {
       {error && <p className="error" role="alert">{error}</p>}
     </main>
   );
+}
+
+function worldPulseLine(world: WorldSnapshot | null) {
+  if (!world) return "World pulse · loading the shared map";
+  const legends = world.members.filter((member) => !member.ai).length;
+  const founders = world.aiPlayers.filter((player) => player.founding).length || world.aiPlayers.length;
+  const hosts = world.hosts.filter((host) => host.status === "active").length;
+  const builds = world.parcels.reduce((sum, parcel) => sum + parcel.builds.filter((build) => build.sustainable).length, 0);
+  const enhancement = world.parcels.length
+    ? Math.round(world.parcels.reduce((sum, parcel) => sum + parcel.enhancement, 0) / world.parcels.length)
+    : world.joyLift;
+  return `World pulse · ${legends} Legends · ${founders} AI founders · ${hosts} hosts · ${builds} sustainable builds · Enhancement ${enhancement}% · illustrative`;
+}
+
+function shrinkJoyPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    image.onload = () => {
+      const scale = Math.min(1, 480 / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        reject(new Error("photo"));
+        return;
+      }
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      const data = canvas.toDataURL("image/jpeg", 0.62);
+      if (data.length > 24000) reject(new Error("photo"));
+      else resolve(data);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("photo"));
+    };
+    image.src = url;
+  });
 }
 
 function copyInvite(code: string) {
@@ -1704,6 +2201,106 @@ function downloadInvite(legendName: string, principle: string, code: string) {
   link.download = "legend-invitation.png";
   link.href = canvas.toDataURL("image/png");
   link.click();
+}
+
+function BuilderProfile({
+  live,
+  builderId,
+  tab,
+  draft,
+  signedIn,
+  canHide,
+  replayAt,
+  onTab,
+  onDraft,
+  onReplay,
+  onClose,
+  onTalk,
+  onHide,
+}: {
+  live: BuildersLiveView;
+  builderId: string;
+  tab: "talk" | "log" | "memory";
+  draft: string;
+  signedIn: boolean;
+  canHide: boolean;
+  replayAt: number | null;
+  onTab: (tab: "talk" | "log" | "memory") => void;
+  onDraft: (value: string) => void;
+  onReplay: (value: number | null) => void;
+  onClose: () => void;
+  onTalk: () => Promise<void>;
+  onHide: (messageId: string) => Promise<void>;
+}) {
+  const builder = live.builders.find((item) => item.id === builderId);
+  const log = live.history.filter((item) => item.builderId === builderId);
+  const memory = live.memories.filter((item) => item.builderId === builderId);
+  const talk = live.talk[builderId] ?? [];
+  return (
+    <div className="stack">
+      <p className="eyebrow">Builder profile</p>
+      <h2>{builder?.name ?? "Builder"}</h2>
+      <p className="fine">{builder?.place ?? "Waiting"} · public GitHub only</p>
+      <div className="layer-toggle" role="tablist" aria-label="Builder profile">
+        <button type="button" className={tab === "talk" ? "active" : ""} onClick={() => onTab("talk")}>Talk</button>
+        <button type="button" className={tab === "log" ? "active" : ""} onClick={() => onTab("log")}>Build log</button>
+        <button type="button" className={tab === "memory" ? "active" : ""} onClick={() => onTab("memory")}>Memory journal</button>
+      </div>
+      {tab === "talk" && (
+        <>
+          <p className="fine">Messages are stored here and mirrored to a public Talk thread when a GitHub token is available. The AI reads and replies there. No model is called from this app.</p>
+          {!signedIn && <p>Sign in with Grok Bot to send a message. Looking is open.</p>}
+          {signedIn && (
+            <form
+              className="stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void onTalk();
+              }}
+            >
+              <label>
+                Message
+                <input value={draft} onChange={(event) => onDraft(event.target.value)} maxLength={280} />
+              </label>
+              <button type="submit" className="primary">Send</button>
+            </form>
+          )}
+          <ul className="milestones">
+            {talk.map((item) => (
+              <li key={item.id}>
+                {item.author}: {item.body}
+                {item.url && <> · <a href={item.url} target="_blank" rel="noreferrer">GitHub</a></>}
+                {canHide && <button type="button" className="text-button" onClick={() => void onHide(item.id)}>Hide</button>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {tab === "log" && (
+        <ul className="milestones">
+          {log.length === 0 && <li>No public build yet.</li>}
+          {log.map((item) => (
+            <li key={item.id}><a href={item.url} target="_blank" rel="noreferrer">{item.kind}: {item.summary}</a></li>
+          ))}
+        </ul>
+      )}
+      {tab === "memory" && (
+        <div className="stack">
+          {memory.length === 0 && <p>No public memory file yet.</p>}
+          {memory.map((item) => (
+            <article key={`${item.builderId}-${item.branch}`}>
+              <p className="fine">{item.branch}</p>
+              <pre className="memory-text">{item.memory || item.journal}</pre>
+            </article>
+          ))}
+        </div>
+      )}
+      <button type="button" className="text-button" onClick={() => onReplay(replayAt === null ? 0 : null)}>
+        {replayAt === null ? "Replay building history" : "Stop replay"}
+      </button>
+      <button type="button" className="text-button" onClick={onClose}>Close</button>
+    </div>
+  );
 }
 
 function downloadNews(headline: string) {
@@ -1768,6 +2365,7 @@ function OperatorCard({
   onSpawn,
   onRevert,
   onTakeover,
+  locked = false,
 }: {
   operator: NonNullable<WorldSnapshot["memberOperator"]>;
   drones: WorldSnapshot["drones"];
@@ -1775,6 +2373,7 @@ function OperatorCard({
   open: boolean;
   task: string;
   busy: boolean;
+  locked?: boolean;
   onToggle: () => void;
   onTask: (value: string) => void;
   onMode: (mode: string) => void;
@@ -1791,16 +2390,17 @@ function OperatorCard({
       <p className="fine">
         Trust comes from honest contributions ({operator.honestContributions}), charter compliance ({operator.charterCompliance}), and feedback ({operator.feedback}).
       </p>
+      {locked && <p className="fine">Sign in to use operator controls. Looking is open.</p>}
       <div className="choice-grid">
         {(["human", "assisted", "autonomous"] as const).map((mode) => (
-          <button key={mode} type="button" className={operator.mode === mode ? "choice active" : "choice"} disabled={busy || !operator.allowedModes.includes(mode)} onClick={() => onMode(mode)}>
+          <button key={mode} type="button" className={operator.mode === mode ? "choice active" : "choice"} disabled={locked || busy || !operator.allowedModes.includes(mode)} onClick={() => onMode(mode)}>
             {mode}
           </button>
         ))}
       </div>
       <label>
         Feedback
-        <input type="range" min={0} max={100} defaultValue={operator.feedback} onMouseUp={(event) => onFeedback(Number(event.currentTarget.value))} onTouchEnd={(event) => onFeedback(Number(event.currentTarget.value))} />
+        <input type="range" min={0} max={100} defaultValue={operator.feedback} disabled={locked} onMouseUp={(event) => onFeedback(Number(event.currentTarget.value))} onTouchEnd={(event) => onFeedback(Number(event.currentTarget.value))} />
       </label>
       <button type="button" className="text-button" onClick={onToggle}>{open ? "Hide operator tree" : "Show operator tree"}</button>
       {open && (
@@ -1810,21 +2410,23 @@ function OperatorCard({
               <strong>{drone.name}</strong>
               <span>{drone.mode} · trust {drone.trust} · depth {drone.depth}</span>
               <em>{drone.reverted ? "Reverted" : drone.task}</em>
-              <button type="button" className="text-button" disabled={busy} onClick={() => onSpawn(drone.id)}>Spawn drone</button>
-              <button type="button" className="text-button" disabled={busy} onClick={() => onTakeover(drone.id)}>Human takeover</button>
+              {!locked && <button type="button" className="text-button" disabled={busy} onClick={() => onSpawn(drone.id)}>Spawn drone</button>}
+              {!locked && <button type="button" className="text-button" disabled={busy} onClick={() => onTakeover(drone.id)}>Human takeover</button>}
             </li>
           ))}
         </ul>
       )}
-      <label>
-        Drone task
-        <input value={task} onChange={(event) => onTask(event.target.value)} maxLength={80} />
-      </label>
+      {!locked && (
+        <label>
+          Drone task
+          <input value={task} onChange={(event) => onTask(event.target.value)} maxLength={80} />
+        </label>
+      )}
       <ul className="milestones">
         {actions.slice(0, 6).map((action) => (
           <li key={action.id}>
             {action.reverted ? "Reverted · " : ""}{action.summary}
-            {!action.reverted && (
+            {!locked && !action.reverted && (
               <button type="button" className="text-button" onClick={() => onRevert(action.id)}>Revert</button>
             )}
           </li>

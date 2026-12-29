@@ -1,11 +1,11 @@
-import { requireIdentity } from "../../../../cursor/identity.js";
 import { cleanAvatarName, isContributionId, isRegionId } from "@/lib/game";
-import { ownerKey } from "@/lib/player";
+import { assertGuestRate, clientIp, guestCookie, hashIp, resolvePlayer, setJoinsPaused, setLegendHidden } from "@/lib/guest";
 import { cleanGoal, cleanVisionTitle, isPillarId } from "@/lib/simulation";
 import {
   advancePlayer,
   agreeCharter,
   checkMentee,
+  confirmFinalStep,
   confirmWithMentor,
   createAvatar,
   levelUp,
@@ -65,49 +65,49 @@ import { assertStateRate, revertWorldControl } from "@/lib/worldControls";
 import { acceptSustainableBuild, holdParcelShares, placeUnsustainableBuild } from "@/lib/parcels";
 import { adoptFounder, generateBuilderInvite, lightFirstPoint, skipFirstPath } from "@/lib/firstPath";
 import { acceptHost, joinHost, placeSharedBuild, proposeHost } from "@/lib/hosts";
+import { deleteJoyMoment, joinJoyMoment, shareJoyMoment } from "@/lib/joy";
+import { revokeWorldOwner, transferWorldOwner } from "@/lib/ownerClaim";
 
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "cache-control": "private, no-store" };
 
-function json(data: unknown, status = 200) {
-  return Response.json(data, { status, headers: NO_STORE });
+function json(data: unknown, status = 200, cookie?: string) {
+  const headers = new Headers(NO_STORE);
+  if (cookie) headers.append("set-cookie", cookie);
+  return Response.json(data, { status, headers });
 }
 
-async function viewerKey(request: Request): Promise<string | Response> {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
-  if (identity.kind !== "person" && identity.kind !== "key") {
-    return json({ error: "unauthorized" }, 401);
+async function viewer(request: Request, createGuest: boolean): Promise<{ owner: string; kind: string; cookie?: string } | Response> {
+  try {
+    const session = await resolvePlayer(request, createGuest);
+    if (!session.owner) return json({ error: "unauthorized" }, 401);
+    return { owner: session.owner, kind: session.kind, cookie: session.clearCookie ? guestCookie("", true) : session.cookie };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "joins_paused") return json({ error: "New joins are paused." }, 403);
+    if (message === "guest_ip") return json({ error: "Too many new guests from this place just now. Try again later." }, 429);
+    return json({ error: "Could not start guest play." }, 500);
   }
-  return ownerKey(identity.stage, identity.sub);
-}
-
-async function viewer(request: Request): Promise<{ owner: string; kind: string } | Response> {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
-  if (identity.kind !== "person" && identity.kind !== "key") {
-    return json({ error: "unauthorized" }, 401);
-  }
-  return { owner: ownerKey(identity.stage, identity.sub), kind: identity.kind };
 }
 
 export async function GET(request: Request) {
-  const owner = await viewerKey(request);
-  if (owner instanceof Response) return owner;
+  const caller = await viewer(request, false);
+  if (caller instanceof Response) return caller;
   try {
-    return json(await loadWorld(owner, true));
+    return json(await loadWorld(caller.owner, true), 200, caller.cookie);
   } catch {
     return json({ error: "Could not load your saved world." }, 500);
   }
 }
 
 export async function POST(request: Request) {
-  const caller = await viewer(request);
+  const caller = await viewer(request, true);
   if (caller instanceof Response) return caller;
   const owner = caller.owner;
   try {
-    await assertStateRate(owner);
+    if (caller.kind === "guest") await assertGuestRate(owner, await hashIp(clientIp(request)));
+    else await assertStateRate(owner);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message === "state_rate") return json({ error: "Too many changes just now. Wait a minute and try again." }, 429);
@@ -115,7 +115,7 @@ export async function POST(request: Request) {
   }
 
   const length = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(length) && length > 8000) {
+  if (Number.isFinite(length) && length > 40000) {
     return json({ error: "That request is too large." }, 413);
   }
 
@@ -198,6 +198,10 @@ export async function POST(request: Request) {
       await pairMentor(owner, mentorId);
     } else if (action === "mentor-check") {
       await confirmWithMentor(owner);
+    } else if (action === "steward-confirm") {
+      const memberId = typeof body.memberId === "string" ? body.memberId : "";
+      if (!memberId) return json({ error: "Choose a member whose final step to confirm." }, 400);
+      await confirmFinalStep(owner, memberId);
     } else if (action === "mentee-check") {
       const menteeId = typeof body.menteeId === "string" ? body.menteeId : "";
       const milestoneId = typeof body.milestoneId === "string" ? body.milestoneId : "";
@@ -329,13 +333,27 @@ export async function POST(request: Request) {
       const logId = typeof body.logId === "number" ? body.logId : Number(body.logId);
       if (!Number.isInteger(logId)) return json({ error: "Choose a heartbeat event to revert." }, 400);
       await revertHeartbeat(owner, caller.kind, logId);
+    } else if (action === "pause-joins") {
+      if (typeof body.paused !== "boolean") return json({ error: "Say whether new joins are paused." }, 400);
+      await setJoinsPaused(owner, caller.kind, body.paused);
+    } else if (action === "hide-legend" || action === "show-legend") {
+      const memberId = typeof body.memberId === "string" ? body.memberId : "";
+      if (!memberId) return json({ error: "Choose a Legend to moderate." }, 400);
+      await setLegendHidden(owner, caller.kind, memberId, action === "hide-legend");
+    } else if (action === "owner-transfer") {
+      const memberId = typeof body.memberId === "string" ? body.memberId : "";
+      if (!memberId) return json({ error: "Choose a Legend to receive the owner role." }, 400);
+      await transferWorldOwner(owner, memberId);
+    } else if (action === "owner-revoke") {
+      await revokeWorldOwner(owner);
     } else if (action === "control-revert") {
       const logId = typeof body.logId === "number" ? body.logId : Number(body.logId);
       if (!Number.isInteger(logId)) return json({ error: "Choose a control change to revert." }, 400);
       await revertWorldControl(owner, caller.kind, logId);
     } else if (action === "leave" || action === "delete") {
-      if (action === "leave") return json(await leaveWorld(owner));
+      if (action === "leave") return json(await leaveWorld(owner), 200, guestCookie("", true));
       await deleteMember(owner);
+      return json(await loadWorld(owner, false), 200, guestCookie("", true));
     } else if (action === "support") {
       const visionId = typeof body.visionId === "string" ? body.visionId : "";
       if (!visionId || visionId.length > 40) return json({ error: "Choose a vision." }, 400);
@@ -401,11 +419,15 @@ export async function POST(request: Request) {
       await adoptFounder(owner, founderId, mode);
     } else if (action === "first-path-light") {
       const hostCode = typeof body.hostCode === "string" ? body.hostCode : "";
-      await lightFirstPoint(owner, hostCode);
+      await lightFirstPoint(owner, hostCode, body.guide !== false);
     } else if (action === "host-join") {
       const hostCode = typeof body.hostCode === "string" ? body.hostCode : "";
       if (!hostCode) return json({ error: "Open a host join code." }, 400);
       await joinHost(owner, hostCode);
+    } else if (action === "host-name") {
+      if (typeof body.optedIn !== "boolean") return json({ error: "Say whether your name may show at a host." }, 400);
+      const { setHostNamePublic } = await import("@/lib/hosts");
+      await setHostNamePublic(owner, body.optedIn);
     } else if (action === "host-propose") {
       const name = typeof body.name === "string" ? body.name : "";
       const kind = typeof body.kind === "string" ? body.kind : "";
@@ -420,7 +442,22 @@ export async function POST(request: Request) {
       const hostId = typeof body.hostId === "string" ? body.hostId : "";
       if (!hostId) return json({ error: "Choose a host." }, 400);
       await placeSharedBuild(owner, hostId);
+    } else if (action === "joy-share") {
+      const kind = typeof body.kind === "string" ? body.kind : "";
+      const note = typeof body.note === "string" ? body.note : "";
+      const photo = typeof body.photo === "string" ? body.photo : "";
+      const hostId = typeof body.hostId === "string" ? body.hostId : "";
+      await shareJoyMoment(owner, { kind, note, photo, hostId });
+    } else if (action === "joy-join") {
+      const momentId = typeof body.momentId === "string" ? body.momentId : "";
+      if (!momentId) return json({ error: "Choose a joy moment to join." }, 400);
+      await joinJoyMoment(owner, momentId);
+    } else if (action === "joy-delete") {
+      const momentId = typeof body.momentId === "string" ? body.momentId : "";
+      if (!momentId) return json({ error: "Choose a joy moment to delete." }, 400);
+      await deleteJoyMoment(owner, momentId);
     } else if (action === "builder-invite") {
+      if (caller.kind === "guest") return json({ error: "Sign in with Grok Bot to invite a builder." }, 403, caller.cookie);
       await generateBuilderInvite(owner, true);
     } else if (action.startsWith("lanes-") || action.startsWith("handoff-") || action.startsWith("map-") || action.startsWith("song-") || action.startsWith("dormancy-") || action.startsWith("breath-") || action.startsWith("recovery-") || action.startsWith("open-") || action.startsWith("crossing-") || action.startsWith("spark-")) {
       await applyFounderAction(owner, action, body);
@@ -428,7 +465,7 @@ export async function POST(request: Request) {
       return json({ error: "Unknown action." }, 400);
     }
 
-    return json(await loadWorld(owner, false));
+    return json(await loadWorld(owner, false), 200, caller.cookie);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message === "avatar_exists") return json({ error: "Your avatar is already here." }, 409);
@@ -444,8 +481,12 @@ export async function POST(request: Request) {
     if (message === "need_consent") return json({ error: "A Legacy Covenant needs your own explicit consent and at least three principles." }, 400);
     if (message === "invalid_choice") return json({ error: "That choice is not available." }, 400);
     if (message === "need_steward") return json({ error: "Steward review and merge open at Steward." }, 400);
+    if (message === "need_final_confirm") return json({ error: "Only the app owner or an existing Steward can confirm the final step." }, 403);
+    if (message === "own_mechanic") return json({ error: "A proposer cannot review or merge their own mechanic." }, 403);
+    if (message === "token_cap") return json({ error: "This member already holds the maximum number of AI tokens." }, 400);
     if (message === "need_gathering") return json({ error: "Meet 2 players at this host to unlock the shared build." }, 400);
     if (message === "need_world_control") return json({ error: "Only the app owner and Stewards can change the heartbeat and game flags." }, 403);
+    if (message === "need_world_owner") return json({ error: "Only the app owner can transfer or revoke the owner role." }, 403);
     if (message === "control_minute") return json({ error: "Wait a minute before changing that again." }, 429);
     if (message === "control_day") return json({ error: "That daily limit for heartbeat and flag changes is reached." }, 429);
     if (message === "state_rate") return json({ error: "Too many changes just now. Wait a minute and try again." }, 429);
@@ -457,6 +498,8 @@ export async function POST(request: Request) {
     if (message === "path_complete") return json({ error: "You are already at the highest level." }, 400);
     if (message === "too_many") return json({ error: "You already have several visions on the board." }, 400);
     if (message === "not_enough_points") return json({ error: "That share needs more illustrative points." }, 400);
+    if (message === "joins_paused") return json({ error: "New joins are paused." }, 403);
+    if (message === "guest_ip") return json({ error: "Too many new guests from this place just now. Try again later." }, 429);
     return json({ error: "Could not save your world." }, 500);
   }
 }

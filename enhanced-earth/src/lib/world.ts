@@ -17,6 +17,10 @@ import { sql } from "./db";
 import { listParcels, parcelMeter, parcelNarration, parcelSupportFor, tendParcelsIfDue } from "./parcels";
 import { awardFoundingFive, firstPathSnapshot } from "./firstPath";
 import { listHosts, partnerHostFor } from "./hosts";
+import { clearJoyFor, joyLiftFor, listJoyMoments } from "./joy";
+import { assertJoinsOpen, joinsPaused, listModerationLegends } from "./guest";
+import { isClaimedOwner } from "./ownerClaim";
+import { publicTextAllowed } from "./guestRules";
 import {
   assertCanControlWorld,
   assertControlRate,
@@ -142,6 +146,8 @@ type StateRow = {
   spawn_lat: number | null;
   spawn_lng: number | null;
   partner_host: boolean;
+  guest: boolean;
+  hidden: boolean;
 };
 
 type HistoryRow = {
@@ -158,7 +164,7 @@ const STATE_COLUMNS = `intro_seen, agreed_at, avatar_name, region_id, contributi
   member_id, mentor_id, offers_mentor, character_name, character_role, operator_mode,
   operator_feedback, honest_contributions, consent_mentor, consent_operator, consent_drone,
   consent_autonomous, consent_missions, legend_guide, legend_name, player_kind,
-  host_id, spawn_lat, spawn_lng, partner_host`;
+  host_id, spawn_lat, spawn_lng, partner_host, guest, hidden`;
 
 function levelOf(value: string): LevelId {
   return isLevelId(value) ? value : "explorer";
@@ -470,7 +476,7 @@ function milestoneViews(levelId: LevelId, checked: string[]): MilestoneView[] {
 
 async function listMembers(): Promise<WorldMember[]> {
   const rows = await sql<StateRow & { owner_key: string }>(
-    `select owner_key, ${STATE_COLUMNS} from player_state where avatar_name is not null`,
+    `select owner_key, ${STATE_COLUMNS} from player_state where avatar_name is not null and hidden = false`,
   );
   const members: WorldMember[] = [];
   for (const row of rows) {
@@ -489,6 +495,7 @@ async function listMembers(): Promise<WorldMember[]> {
       mentorId: avatar.mentorId,
       example: false,
       ai: row.player_kind === "ai",
+      guest: Boolean(row.guest),
     });
   }
   return members;
@@ -704,7 +711,7 @@ async function charactersFor(viewer: PlayerAvatar | null): Promise<CharacterView
     }];
   });
   const rows = await sql<StateRow>(
-    `select ${STATE_COLUMNS} from player_state where character_name is not null`,
+    `select ${STATE_COLUMNS} from player_state where character_name is not null and hidden = false`,
   );
   const grown: CharacterView[] = [];
   for (const row of rows) {
@@ -726,6 +733,7 @@ async function charactersFor(viewer: PlayerAvatar | null): Promise<CharacterView
       home: AI_CHARACTER_HOME,
       example: false,
       mine: viewer?.memberId === row.member_id,
+      guest: Boolean(row.guest),
       lat: region.lat,
       lng: region.lng,
       regionName: region.name,
@@ -734,7 +742,12 @@ async function charactersFor(viewer: PlayerAvatar | null): Promise<CharacterView
   return [...grown, ...examples];
 }
 
-export async function loadWorld(owner: string | null, catchUp: boolean): Promise<WorldSnapshot> {
+export async function loadWorld(owner: string | null, catchUp: boolean, walkInCode = ""): Promise<WorldSnapshot> {
+  const { ensureOwnerClaim } = await import("./ownerClaim");
+  await ensureOwnerClaim();
+  const { ensureWayfinder, wayfinderSnapshot } = await import("./wayfinder");
+  await ensureWayfinder();
+  const wayfinder = await wayfinderSnapshot();
   let row: StateRow | null = null;
   let earned: WorldSnapshot["earnedWhileAway"] = null;
   await advanceMentorOperators();
@@ -795,7 +808,9 @@ export async function loadWorld(owner: string | null, catchUp: boolean): Promise
 
   return {
     illustrative: true,
-    signedIn: owner !== null,
+    wayfinder,
+    signedIn: owner !== null && !owner.startsWith("guest:"),
+    guest: Boolean(owner?.startsWith("guest:")),
     localFallback: false,
     introSeen: row?.intro_seen ?? false,
     agreedAt: row?.agreed_at ? new Date(row.agreed_at).toISOString() : null,
@@ -863,7 +878,7 @@ export async function loadWorld(owner: string | null, catchUp: boolean): Promise
     realMembers: members.length,
     visionSupport,
     realPoints,
-    ...(await worldExtras(owner, row)),
+    ...(await worldExtras(owner, row, walkInCode)),
   };
 }
 
@@ -878,7 +893,7 @@ function consentOf(row: StateRow | null): ConsentScope {
   };
 }
 
-async function worldExtras(owner: string | null, row: StateRow | null) {
+async function worldExtras(owner: string | null, row: StateRow | null, walkInCode = "") {
   await runHeartbeatIfDue();
   const glowRows = await sql<{ region_id: string; glow: number }>(`select region_id, glow from region_glow`);
   const glowByRegion = Object.fromEntries(glowRows.map((item) => [item.region_id, item.glow]));
@@ -945,11 +960,21 @@ async function worldExtras(owner: string | null, row: StateRow | null) {
     },
     news,
     narration: [...(await legendNarration(news?.headline, missions)), ...(await parcelNarration())],
-    parcels: await listParcels(owner),
+    parcels: await (async () => {
+      const moments = await listJoyMoments(owner);
+      const lift = await joyLiftFor(moments);
+      return (await listParcels(owner)).map((parcel) => ({
+        ...parcel,
+        enhancement: Math.min(100, parcel.enhancement + lift),
+      }));
+    })(),
     heartbeatLog: log.map((item) => ({ id: Number(item.id), summary: item.summary, reverted: item.reverted })),
-    canControlWorld: await canControlWorld(owner),
+    canControlWorld: owner ? await canControlWorld(owner) : false,
+    worldOwner: owner ? await isClaimedOwner(owner) : false,
+    pauseNewJoins: await joinsPaused(),
+    moderationLegends: owner && (await canControlWorld(owner)) ? await listModerationLegends() : [],
     controlLog: await listWorldControls(owner),
-    ...(await attachLegendWorld(owner, row)),
+    ...(await attachLegendWorld(owner, row, walkInCode)),
   };
 }
 
@@ -979,7 +1004,7 @@ function narrateLegendPrincipleLine(thread: { personName: string; principle: str
   return `Through ${thread.personName} in ${thread.regionName}, the ${thread.legendName}'s principle of ${thread.principle.toLowerCase()} ${work}.`;
 }
 
-async function attachLegendWorld(owner: string | null, row: StateRow | null) {
+async function attachLegendWorld(owner: string | null, row: StateRow | null, walkInCode = "") {
   const extras = await legendExtras(owner, row ? {
     regionId: row.region_id,
     contribution: row.contribution,
@@ -1016,8 +1041,12 @@ async function attachLegendWorld(owner: string | null, row: StateRow | null) {
     builders: await buildersWorld(owner),
     founding: await foundingPlay(owner),
     ...(await firstPathSnapshot(owner)),
-    hosts: await listHosts(owner),
+    hosts: await listHosts(owner, walkInCode),
     partnerHost: await partnerHostFor(owner),
+    ...(await (async () => {
+      const joyMoments = await listJoyMoments(owner);
+      return { joyMoments, joyLift: await joyLiftFor(joyMoments) };
+    })()),
   };
 }
 
@@ -1207,23 +1236,89 @@ export async function leaveWorld(owner: string) {
 }
 
 export async function deleteMember(owner: string) {
-  await sql(`delete from player_history where owner_key = $1`, [owner]);
-  await sql(`delete from mentor_checks where mentee_key = $1`, [owner]);
-  await sql(`delete from member_mentors where owner_key = $1`, [owner]);
-  await sql(`delete from ai_tasks where owner_key = $1`, [owner]);
-  await sql(`delete from vision_supports where owner_key = $1`, [owner]);
-  await sql(`delete from visions where owner_key = $1`, [owner]);
-  await sql(`delete from operator_log where owner_key = $1`, [owner]);
-  await sql(
-    `update adoptions set status = 'ended', ended_at = now(), ended_by = 'human'
-     where (human_owner = $1 or ai_owner = $1) and status <> 'ended'`,
+  const current = await sql<{ avatar_name: string | null }>(
+    `select avatar_name from player_state where owner_key = $1`,
     [owner],
   );
+  const avatarName = current[0]?.avatar_name ?? null;
+  await clearJoyFor(owner);
+  const tokens = await sql<{ id: string; owner_key: string }>(
+    `select id, owner_key from ai_player_tokens where issued_by = $1`,
+    [owner],
+  );
+  for (const token of tokens) {
+    await sql(`update ai_player_tokens set revoked_at = coalesce(revoked_at, now()) where id = $1`, [token.id]);
+    await sql(`delete from ai_action_log where token_id = $1`, [token.id]);
+    await sql(`delete from ai_rate_windows where token_id = $1`, [token.id]);
+    await sql(`delete from player_history where owner_key = $1`, [token.owner_key]);
+    await sql(`delete from player_state where owner_key = $1`, [token.owner_key]);
+  }
+  await sql(`delete from ai_player_tokens where issued_by = $1`, [owner]);
+  await sql(`delete from ai_issuer_rate where issued_by = $1`, [owner]);
   await sql(
-    `update player_state
-     set avatar_name = null, character_name = null, character_role = null, region_id = null,
-         contribution = null, points = 0, credits = 0, play_for_me = false, agreed_at = null,
-         left_world = true, updated_at = now()
+    `delete from operator_actions
+     where node_id in (select id from operator_nodes where owner_key = $1)`,
+    [owner],
+  );
+  const keyed = [
+    ["player_history", "owner_key"],
+    ["mentor_checks", "mentee_key"],
+    ["member_mentors", "owner_key"],
+    ["ai_tasks", "owner_key"],
+    ["vision_supports", "owner_key"],
+    ["visions", "owner_key"],
+    ["operator_log", "owner_key"],
+    ["operator_nodes", "owner_key"],
+    ["operator_notes", "owner_key"],
+    ["host_joins", "owner_key"],
+    ["joy_joins", "owner_key"],
+    ["joy_moments", "owner_key"],
+    ["parcel_shares", "owner_key"],
+    ["mechanic_supports", "owner_key"],
+    ["mechanic_proposals", "owner_key"],
+    ["mechanic_play", "owner_key"],
+    ["shared_mechanic", "owner_key"],
+    ["hall_of_builders", "owner_key"],
+    ["legend_principle_invites", "owner_key"],
+    ["legend_resonance", "owner_key"],
+    ["legend_spreads", "inviter_key"],
+    ["legacy_covenants", "owner_key"],
+    ["legend_asks", "owner_key"],
+    ["legend_decision_scopes", "owner_key"],
+    ["legend_decisions", "owner_key"],
+    ["builder_talk", "owner_key"],
+    ["builder_talk_rate", "owner_key"],
+    ["wayfinder_guides", "owner_key"],
+    ["world_control_log", "actor_key"],
+    ["world_owner_log", "actor_key"],
+    ["state_action_rate", "actor_key"],
+    ["guest_issues", "guest_key"],
+  ] as const;
+  for (const [table, column] of keyed) {
+    await sql(`delete from ${table} where ${column} = $1`, [owner]);
+  }
+  await sql(`delete from adoptions where human_owner = $1 or ai_owner = $1`, [owner]);
+  await sql(`update host_locations set proposed_by = null where proposed_by = $1`, [owner]);
+  await sql(`update ghosts set attached_owner = null, adopted_at = null where attached_owner = $1`, [owner]);
+  await sql(`update real_quest_completions set credited_owner = null where credited_owner = $1`, [owner]);
+  if (avatarName) {
+    await sql(`delete from world_events where avatar_name = $1 and example = false`, [avatarName]);
+  }
+  await sql(
+    `update player_state set
+       intro_seen = false, avatar_name = null, region_id = null, contribution = null,
+       stage = 'Moment', points = 0, credits = 0, play_for_me = false,
+       character_name = null, character_role = null, member_id = null, mentor_id = 'one-mentor',
+       offers_mentor = false, operator_choice = false, agreed_at = null, membership_level = 'explorer',
+       operator_on = false, upkeep_paid = 0, operator_mode = 'human', operator_feedback = 50,
+       honest_contributions = 0, consent_mentor = true, consent_operator = false, consent_drone = true,
+       consent_autonomous = false, consent_missions = true, left_world = true,
+       legend_guide = null, invited_by_code = null, legend_name = null, player_kind = 'human',
+       guild_role = null, builder_badge = false, founding_five = false, first_path_done = false,
+       builder_invite = null, first_mission = null, adopted_founder = null,
+       host_id = null, spawn_lat = null, spawn_lng = null, partner_host = false,
+       guest = false, hidden = false, claimed_at = null, host_name_public = false,
+       deleted_at = now(), updated_at = now()
      where owner_key = $1`,
     [owner],
   );
@@ -1395,11 +1490,13 @@ export async function markIntroSeen(owner: string) {
 export async function nameLegend(owner: string, legendName: string) {
   const row = await ensurePlayer(owner);
   if (!row.agreed_at) throw new Error("need_agreement");
+  if (!publicTextAllowed(legendName)) throw new Error("invalid_choice");
   await sql(`update player_state set legend_name = $2, updated_at = now() where owner_key = $1`, [owner, legendName]);
   await addHistory(owner, "legend", `${legendName} is yours. The ONE Mentor will help you write its principles, mission, and voice.`, 0);
 }
 
 export async function agreeCharter(owner: string) {
+  await assertJoinsOpen(owner);
   await ensurePlayer(owner);
   await sql(
     `update player_state set agreed_at = coalesce(agreed_at, now()), intro_seen = true, updated_at = now() where owner_key = $1`,
@@ -1414,6 +1511,7 @@ export async function agreeCharter(owner: string) {
 export async function createCharacter(owner: string, name: string, role: string) {
   const row = await ensurePlayer(owner);
   if (!row.agreed_at) throw new Error("need_agreement");
+  if (!publicTextAllowed(name) || !publicTextAllowed(role)) throw new Error("invalid_choice");
   if (row.character_name) throw new Error("character_exists");
   await sql(
     `update player_state set character_name = $2, character_role = $3, updated_at = now() where owner_key = $1`,
@@ -1429,6 +1527,7 @@ export async function createAvatar(owner: string, name: string, regionId: string
   if (!row.agreed_at) throw new Error("need_agreement");
   if (!row.character_name) throw new Error("need_character");
   if (row.avatar_name) throw new Error("avatar_exists");
+  if (!publicTextAllowed(name)) throw new Error("invalid_choice");
   const region = regionById(regionId);
   const focus = contributionById(contribution);
   if (!region || !focus) throw new Error("invalid_choice");
@@ -1556,6 +1655,8 @@ export async function confirmWithMentor(owner: string) {
     .filter((item) => !item.mentorConfirms)
     .every((item) => checked.includes(item.id));
   if (!factsReady) throw new Error("path_open");
+  const { selfConfirmAllowed } = await import("./reviewRules");
+  if (pending.some((item) => !selfConfirmAllowed(levelId, item.id))) throw new Error("need_final_confirm");
   const mentor = mentorById(row.mentor_id);
   const stub = !mentor || mentor.kind === "ai" || mentor.example;
   for (const item of pending) {
@@ -1571,6 +1672,36 @@ export async function confirmWithMentor(owner: string) {
   );
 }
 
+export async function confirmFinalStep(actor: string, memberId: string) {
+  const { mayConfirmFinalStep } = await import("./reviewRules");
+  const { canControlWorld } = await import("./worldControls");
+  const actorRow = await ensurePlayer(actor);
+  const members = await sql<{ owner_key: string }>(
+    `select owner_key from player_state where member_id = $1`,
+    [memberId],
+  );
+  const memberKey = members[0]?.owner_key;
+  if (!memberKey) throw new Error("invalid_choice");
+  const allowed = mayConfirmFinalStep({
+    actorIsOwner: await canControlWorld(actor),
+    actorLevel: actorRow.membership_level,
+    actorKey: actor,
+    memberKey,
+  });
+  if (!allowed) throw new Error("need_final_confirm");
+  const row = await ensurePlayer(memberKey);
+  await syncFacts(memberKey, row);
+  const checked = await checkedIds(memberKey);
+  const levelId = levelOf(row.membership_level);
+  const pending = milestonesFor(levelId).filter((item) => item.mentorConfirms && !checked.includes(item.id));
+  const factsReady = milestonesFor(levelId)
+    .filter((item) => !item.mentorConfirms)
+    .every((item) => checked.includes(item.id));
+  if (!factsReady || pending.length === 0) throw new Error("path_open");
+  for (const item of pending) await markMilestone(memberKey, item.id, "steward");
+  await addHistory(memberKey, "mentor", "A Steward or the app owner confirmed the final step.", 0);
+}
+
 export async function checkMentee(owner: string, menteeId: string, milestoneId: string) {
   const mentor = await ensurePlayer(owner);
   if (!mentor.member_id || !mentor.offers_mentor) throw new Error("need_mentor");
@@ -1582,6 +1713,10 @@ export async function checkMentee(owner: string, menteeId: string, milestoneId: 
   if (!mentee || mentee.mentor_id !== mentor.member_id) throw new Error("invalid_choice");
   const milestone = MILESTONES.find((item) => item.id === milestoneId && item.mentorConfirms);
   if (!milestone) throw new Error("invalid_choice");
+  const { selfConfirmAllowed } = await import("./reviewRules");
+  if (!selfConfirmAllowed(milestone.levelId, milestone.id) && (mentor.membership_level !== "steward" || mentee.owner_key === owner)) {
+    throw new Error("need_final_confirm");
+  }
   await markMilestone(mentee.owner_key, milestone.id, "mentor");
 }
 

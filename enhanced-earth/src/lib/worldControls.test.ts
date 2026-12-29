@@ -43,6 +43,21 @@ test("shared control changes wait a minute and stop at the daily cap", () => {
 
 test("local play treats the simulated viewer as the app owner", () => {
   assert.equal(configuredOwnerSub({}), "user:dev");
-  assert.equal(configuredOwnerSub({ CURSOR_APP_ID: "app", APP_OWNER_SUB: "user:owner" }), "user:owner");
+  assert.equal(configuredOwnerSub({ CURSOR_APP_ID: "app", APP_OWNER_SUB: "user:owner" }), "");
   assert.equal(accountSub("preview:user:dev"), "user:dev");
+});
+
+test("a claimed guest owner may change world controls", () => {
+  assert.equal(mayChangeWorldControls({
+    kind: "guest",
+    sub: "guest:abc",
+    membershipLevel: "explorer",
+    ownerSub: "guest:abc",
+  }), true);
+  assert.equal(mayChangeWorldControls({
+    kind: "guest",
+    sub: "guest:other",
+    membershipLevel: "steward",
+    ownerSub: "guest:abc",
+  }), false);
 });

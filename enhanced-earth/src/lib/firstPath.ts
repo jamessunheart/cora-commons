@@ -50,6 +50,7 @@ async function addHistory(owner: string, kind: string, summary: string) {
 export async function awardFoundingFive(owner: string) {
   const row = await pathRow(owner);
   if (!row.avatar_name || row.player_kind === "ai" || row.founding_five) return;
+  if (owner.startsWith("guest:")) return;
   const counted = await sql<{ n: number | string }>(
     `select count(*)::int as n from player_state
      where founding_five = true and coalesce(player_kind, 'human') <> 'ai'`,
@@ -189,7 +190,7 @@ export async function adoptFounder(owner: string, founderId: string, mode: strin
   );
 }
 
-export async function lightFirstPoint(owner: string, hostCode = "") {
+export async function lightFirstPoint(owner: string, hostCode = "", guide = true) {
   const row = await pathRow(owner);
   if (!row.agreed_at) throw new Error("need_agreement");
   if (!row.legend_name) throw new Error("need_legend");
@@ -236,6 +237,8 @@ export async function lightFirstPoint(owner: string, hostCode = "") {
   const latest = await pathRow(owner);
   if (!latest.first_mission) return;
   await addHistory(owner, "mission", `The ONE Mentor offered: ${latest.first_mission}`);
+  const { guideFirstMission } = await import("./wayfinder");
+  await guideFirstMission(owner, !guide);
 }
 
 export async function generateBuilderInvite(owner: string, signedIn: boolean) {

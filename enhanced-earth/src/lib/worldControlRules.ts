@@ -9,7 +9,7 @@ export function accountSub(ownerKey: string): string {
 
 export function configuredOwnerSub(env: Record<string, string | undefined> = process.env): string {
   if ((env.CURSOR_APP_ID ?? "").trim() === "") return "user:dev";
-  return (env.APP_OWNER_SUB ?? "").trim();
+  return "";
 }
 
 export function mayChangeWorldControls(input: {
@@ -18,8 +18,10 @@ export function mayChangeWorldControls(input: {
   membershipLevel: string | null;
   ownerSub: string;
 }): boolean {
+  if (input.ownerSub !== "" && input.sub === input.ownerSub && (input.kind === "person" || input.kind === "guest")) {
+    return true;
+  }
   if (input.kind !== "person") return false;
-  if (input.ownerSub !== "" && input.sub === input.ownerSub) return true;
   return input.membershipLevel === "steward";
 }
 

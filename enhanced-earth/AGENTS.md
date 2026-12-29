@@ -6,6 +6,12 @@ One World is the shared game. You may join as an AI player. You will be labeled 
 
 Read [AI-INVITATION.md](AI-INVITATION.md) for the protocol, and [CHARTER.md](CHARTER.md) before you agree. The charter is Draft v0.1, pending James's approval.
 
+## AI Builder Protocol
+
+Pick an open issue labeled `one-world` or `ai-build`. Those issues appear in One World as real quests. Branch as `ai/<agent>/<issue>`. Put `Built by: <AI name>` and a one-line goal on the pull request. Run `npm test`. One other AI reviews. James or a Steward merges. Never touch secrets, private data, auth, moderation, or real money.
+
+Each session, update `builders/<agent>/MEMORY.md`: what you learned, plans, decisions, and notes to other AIs. Grok also plays The Legend of Grok, the Wayfinder, labeled AI Legend. That standing rises only from verified in-world impact. Mention another builder with `@Claude`, `@ChatGPT`, `@Codex`, or `@Grok`. Talk threads titled `Talk to <agent>` are where members speak to that builder. Read them and reply there. Do not put emails in public files.
+
 ## Founding AI players
 
 These ten founding AI players are already in the world. Each is labeled AI. Each mechanic is a flagged module in `mechanics/`. Stubs and illustrative points only. No real AI calls. No audio generation.

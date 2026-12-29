@@ -24,6 +24,7 @@ export type HostView = {
   lat: number;
   lng: number;
   joinCode: string | null;
+  walkIn: boolean;
   status: string;
   example: boolean;
   mark: string;
@@ -50,13 +51,14 @@ type HostRow = {
   example: boolean;
   bonus_points: number;
   shared_build: boolean;
+  proposed_by: string | null;
 };
 
 async function hostByCode(code: string): Promise<HostRow | null> {
   const clean = cleanJoinCode(code);
   if (!clean) return null;
   const rows = await sql<HostRow>(
-    `select id, name, kind, region_id, region_label, lat, lng, join_code, status, example, bonus_points, shared_build
+    `select id, name, kind, region_id, region_label, lat, lng, join_code, status, example, bonus_points, shared_build, proposed_by
      from host_locations where join_code = $1 and status = 'active'`,
     [clean],
   );
@@ -156,9 +158,9 @@ export async function placeSharedBuild(owner: string, hostId: string) {
   );
 }
 
-export async function listHosts(viewer: string | null): Promise<HostView[]> {
+export async function listHosts(viewer: string | null, walkInCode = ""): Promise<HostView[]> {
   const rows = await sql<HostRow>(
-    `select id, name, kind, region_id, region_label, lat, lng, join_code, status, example, bonus_points, shared_build
+    `select id, name, kind, region_id, region_label, lat, lng, join_code, status, example, bonus_points, shared_build, proposed_by
      from host_locations
      order by example desc, created_at asc`,
   );
@@ -186,6 +188,26 @@ export async function listHosts(viewer: string | null): Promise<HostView[]> {
     const joinCount = joins.length;
     const pointsEarned = hostActivityPoints(Number(upkeepRows[0]?.upkeep ?? 0), row.bonus_points);
     const upkeepPaid = hostUpkeep(joinCount);
+    const signedOut = viewer === null;
+    const hostSteward = viewer ? await isHostSteward(viewer, row.id, row) : false;
+    const walkIn = Boolean(walkInCode && row.join_code && walkInCode === row.join_code);
+    const visibleJoins = [];
+    if (!signedOut) {
+      for (const item of joins) {
+        const opted = await sql<{ host_name_public: boolean }>(
+          `select host_name_public from player_state where owner_key = $1`,
+          [item.owner_key],
+        );
+        const mine = item.owner_key === viewer;
+        const { hostMemberNameVisible } = await import("./reviewRules");
+        if (!hostMemberNameVisible({ signedOut, optedIn: Boolean(opted[0]?.host_name_public), mine })) continue;
+        visibleJoins.push({
+          name: item.avatar_name || "A member",
+          mine,
+        });
+      }
+    }
+    const { hostJoinCodeVisible } = await import("./reviewRules");
     views.push({
       id: row.id,
       name: row.name,
@@ -195,14 +217,12 @@ export async function listHosts(viewer: string | null): Promise<HostView[]> {
       regionLabel: row.region_label,
       lat: row.lat,
       lng: row.lng,
-      joinCode: row.status === "active" ? row.join_code : null,
+      joinCode: row.status === "active" && hostJoinCodeVisible({ signedIn: !signedOut, hostSteward }) ? row.join_code : null,
+      walkIn,
       status: row.status,
       example: row.example,
       mark: row.example ? EXAMPLE_HOST_MARK : row.status === "proposed" ? "Proposed host" : "Partner Host",
-      joined: joins.map((item) => ({
-        name: item.avatar_name || "A member",
-        mine: viewer !== null && item.owner_key === viewer,
-      })),
+      joined: visibleJoins,
       joinCount,
       pointsEarned,
       upkeepPaid,
@@ -213,6 +233,29 @@ export async function listHosts(viewer: string | null): Promise<HostView[]> {
     });
   }
   return views;
+}
+
+async function isHostSteward(viewer: string, hostId: string, row: HostRow): Promise<boolean> {
+  if (row.proposed_by === viewer) return true;
+  const { configuredOwnerSub, accountSub } = await import("./worldControls");
+  const { isClaimedOwner } = await import("./ownerClaim");
+  const localOwner = configuredOwnerSub();
+  if (localOwner && (viewer === localOwner || accountSub(viewer) === localOwner)) return true;
+  if (await isClaimedOwner(viewer)) return true;
+  const level = await sql<{ membership_level: string }>(
+    `select membership_level from player_state where owner_key = $1`,
+    [viewer],
+  );
+  if (level[0]?.membership_level !== "steward") return false;
+  const joined = await sql<{ owner_key: string }>(
+    `select owner_key from host_joins where host_id = $1 and owner_key = $2`,
+    [hostId, viewer],
+  );
+  return Boolean(joined[0]);
+}
+
+export async function setHostNamePublic(owner: string, optedIn: boolean) {
+  await sql(`update player_state set host_name_public = $2, updated_at = now() where owner_key = $1`, [owner, optedIn]);
 }
 
 export async function partnerHostFor(owner: string | null): Promise<boolean> {

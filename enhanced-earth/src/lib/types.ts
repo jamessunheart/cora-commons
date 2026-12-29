@@ -52,6 +52,7 @@ export type WorldMember = {
   mentorId: string;
   example: boolean;
   ai: boolean;
+  guest?: boolean;
 };
 
 export type WorldVision = {
@@ -118,6 +119,7 @@ export type CharacterView = {
   home: string;
   example: boolean;
   mine: boolean;
+  guest?: boolean;
   lat: number;
   lng: number;
   regionName: string;
@@ -125,7 +127,27 @@ export type CharacterView = {
 
 export type WorldSnapshot = {
   illustrative: true;
+  wayfinder: {
+    label: string;
+    legendName: string;
+    ai: true;
+    home: string;
+    lat: number;
+    lng: number;
+    levelLabel: string;
+    stage: string;
+    points: number;
+    guided: number;
+    quest: number;
+    builds: { name: string; sustainability: number }[];
+    memory: string;
+    journal: { id: string; choice: string; why: string; at: string }[];
+    chapters: { chapter: string; open: boolean; events: string[] }[];
+  };
   signedIn: boolean;
+  guest: boolean;
+  pauseNewJoins: boolean;
+  moderationLegends: { id: string; name: string; guest: boolean; hidden: boolean }[];
   localFallback: boolean;
   introSeen: boolean;
   firstPathDone: boolean;
@@ -144,6 +166,7 @@ export type WorldSnapshot = {
     lat: number;
     lng: number;
     joinCode: string | null;
+    walkIn: boolean;
     status: string;
     example: boolean;
     mark: string;
@@ -288,6 +311,7 @@ export type WorldSnapshot = {
   }[];
   heartbeatLog: { id: number; summary: string; reverted: boolean }[];
   canControlWorld: boolean;
+  worldOwner: boolean;
   controlLog: {
     id: number;
     actorLabel: string;
@@ -492,4 +516,22 @@ export type WorldSnapshot = {
     }[];
     hall: { id: string; builderName: string; mechanicTitle: string; credits: number; example: boolean }[];
   };
+  joyMoments: {
+    id: string;
+    kind: string;
+    note: string;
+    photo: string | null;
+    lat: number;
+    lng: number;
+    hostId: string | null;
+    placeLabel: string;
+    joins: number;
+    glow: number;
+    example: boolean;
+    mark: string;
+    mine: boolean;
+    joinedByMe: boolean;
+    fades: boolean;
+  }[];
+  joyLift: number;
 };

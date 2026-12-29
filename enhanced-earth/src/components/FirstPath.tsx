@@ -24,6 +24,7 @@ export function FirstPath({
   hostName,
   hostCode,
   act,
+  error,
   onSkip,
   onLit,
 }: {
@@ -34,10 +35,13 @@ export function FirstPath({
   hostName: string;
   hostCode: string;
   act: (action: Record<string, unknown>) => Promise<WorldSnapshot | null>;
+  error: string;
   onSkip: () => void;
   onLit: (lat: number, lng: number) => void;
 }) {
   const [globeSeen, setGlobeSeen] = useState(false);
+  const [whySeen, setWhySeen] = useState(false);
+  const [guideOn, setGuideOn] = useState(true);
   const [started, setStarted] = useState(false);
   const [legendDraft, setLegendDraft] = useState("");
   const resume = firstPathStep({
@@ -49,19 +53,45 @@ export function FirstPath({
   });
 
   useEffect(() => {
-    if (!ready) return;
     const timer = window.setTimeout(() => setGlobeSeen(true), 5000);
     return () => window.clearTimeout(timer);
-  }, [ready]);
+  }, []);
 
   useEffect(() => {
     if (world?.agreedAt || world?.legendName || world?.characterName) setStarted(true);
   }, [world?.agreedAt, world?.legendName, world?.characterName]);
 
-  if (!ready || !globeSeen) {
+  useEffect(() => {
+    if (!globeSeen || whySeen) return;
+    const timer = window.setTimeout(() => setWhySeen(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [globeSeen, whySeen]);
+
+  if (!globeSeen) {
     return (
       <div className="first-path first-path-globe">
         <button type="button" className="choice first-skip" onClick={onSkip}>Skip</button>
+      </div>
+    );
+  }
+
+  if (!whySeen && resume === "welcome" && !world?.agreedAt) {
+    return (
+      <div className="first-path">
+        <div className="intro-card first-card why-card">
+          <p className="eyebrow">Why One World</p>
+          <h2>Become a Legend the future is meeting</h2>
+          <ul className="why-list">
+            <li><strong>You own you.</strong> Export or leave anytime. No data selling or tracking.</li>
+            <li><strong>Your AI earns for you.</strong> Your Legend and AI play and earn upkeep, and an AI can support people.</li>
+            <li><strong>Joy, not outrage.</strong> The Joy Map shows shared moments, not traffic.</li>
+            <li><strong>Real life, not just screens.</strong> Host Locations are places to meet.</li>
+            <li><strong>Builders own it.</strong> The game is open for members and builders to improve.</li>
+            <li><strong>See your future impact.</strong> Meet Your Future, and your Legend lives on.</li>
+          </ul>
+          <button type="button" className="primary" onClick={() => setWhySeen(true)}>Become a Legend the future is meeting</button>
+          <button type="button" className="choice" onClick={() => setWhySeen(true)}>Skip</button>
+        </div>
       </div>
     );
   }
@@ -91,17 +121,20 @@ export function FirstPath({
             <ul className="principles">
               {PRINCIPLES.map((principle) => <li key={principle}>{principle}</li>)}
             </ul>
-            {!world?.signedIn ? (
-              <p>Joining uses Grok Bot sign-in. You can look around without joining.</p>
+            {world?.pauseNewJoins ? (
+              <p>New joins are paused.</p>
             ) : (
-              <button
-                type="button"
-                className="primary"
-                disabled={busy}
-                onClick={() => act({ action: "agree" })}
-              >
-                I agree
-              </button>
+              <>
+                {!world?.signedIn && <p>Guest play saves your Legend. Sign in with Grok Bot later to claim it.</p>}
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => act({ action: "agree" })}
+                >
+                  I agree
+                </button>
+              </>
             )}
           </>
         )}
@@ -161,6 +194,9 @@ export function FirstPath({
         {step === "mission" && (
           <>
             <h2>Your ONE Mentor has a mission</h2>
+            {guideOn && (
+              <p className="fine">AI Legend · Grok, the Wayfinder, is here as a gentle guide. The one who understands the world deeply enough to light the path for others.</p>
+            )}
             <p>{world?.firstMission || FIRST_MISSION}</p>
             <p className="fine">Missions are invitations. The ONE Mentor's home is FullPotential.com.</p>
             <button
@@ -168,14 +204,20 @@ export function FirstPath({
               className="primary"
               disabled={busy}
               onClick={async () => {
-                const data = await act({ action: "first-path-light", hostCode });
+                const data = await act({ action: "first-path-light", hostCode, guide: guideOn });
                 if (data?.avatar) onLit(data.avatar.lat, data.avatar.lng);
               }}
             >
               Receive this mission
             </button>
+            {guideOn && (
+              <button type="button" className="choice" onClick={() => setGuideOn(false)}>
+                Continue without the guide
+              </button>
+            )}
           </>
         )}
+        {error && <p className="fine" role="alert">{error}</p>}
         <button type="button" className="text-button" onClick={onSkip}>Skip for now</button>
       </div>
     </div>

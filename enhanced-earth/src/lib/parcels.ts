@@ -361,6 +361,10 @@ export async function acceptSustainableBuild(owner: string, parcelId: string) {
     const enhancement = nextEnhancement(parcel[0].enhancement, true);
     await sql(`update parcels set enhancement = $2 where id = $1`, [parcelId, enhancement]);
     const score = await refreshParcelScore(parcelId);
+    if (owner === "ai:grok-wayfinder") {
+      const { noteWayfinderBuild } = await import("./wayfinder");
+      await noteWayfinderBuild(buildId, proposal.name, score);
+    }
     await sql(
       `insert into parcel_updates (parcel_id, summary) values ($1, $2)`,
       [

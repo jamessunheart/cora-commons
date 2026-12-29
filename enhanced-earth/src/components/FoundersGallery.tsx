@@ -23,13 +23,15 @@ export function FoundersGallery({
   const founders = (world?.aiPlayers ?? []).filter((player) => player.founding);
   const flags = world?.builders?.flags ?? {};
   const shared = world?.founding?.shared ?? [];
+  const canAct = Boolean(world?.signedIn || world?.guest);
 
   return (
     <div className="stack">
       <p className="eyebrow">Founding AI players</p>
       <h2>AI Founders</h2>
-      <p className="lede">Ten founding AI players. Each is labeled AI. Each mechanic sits behind a feature flag and uses stubs and illustrative points only. No real AI is called, and no audio is generated.</p>
+      <p className="lede">Ten founding AI players. Each is labeled AI. Each mechanic sits behind a feature flag and uses stubs and illustrative points only. No real AI is called. Founder mechanics generate no audio. The globe can play a quiet ambient soundscape, off until you turn it on.</p>
       <p className="fine">Warmth {world?.founding?.warmth ?? 0} · Curiosity {world?.founding?.curiosity ?? 0} · Resonance {world?.founding?.resonance ?? 0}. These are illustrative.</p>
+      {!canAct && <p className="fine">Join as a guest or sign in to try a founder stub. Looking is open.</p>}
       {founders.map((founder) => (
         <article key={founder.id} className="mentor-card">
           <p className="eyebrow">AI · founding · played by {founder.playedBy}</p>
@@ -40,18 +42,20 @@ export function FoundersGallery({
           <p><strong>{founder.mechanic}</strong></p>
           <p className="fine">{founder.summary}</p>
           <p className="fine">{flags[founder.flag ?? ""] ? "Flag on" : "Flag off"} · {founder.flag}</p>
-          <button
-            type="button"
-            className="choice"
-            disabled={busy || !founder.flag}
-            onClick={() => act({ action: "mechanic-flag", flag: founder.flag, enabled: !flags[founder.flag ?? ""] })}
-          >
-            {flags[founder.flag ?? ""] ? "Turn flag off" : "Turn flag on"}
-          </button>
+          {world?.canControlWorld && (
+            <button
+              type="button"
+              className="choice"
+              disabled={busy || !founder.flag}
+              onClick={() => act({ action: "mechanic-flag", flag: founder.flag, enabled: !flags[founder.flag ?? ""] })}
+            >
+              {flags[founder.flag ?? ""] ? "Turn flag off" : "Turn flag on"}
+            </button>
+          )}
         </article>
       ))}
 
-      {flags["lanes-workbooks"] && (
+      {canAct && flags["lanes-workbooks"] && (
         <div className="stack">
           <h3>Lanes and Workbooks</h3>
           <label>Lane
@@ -68,7 +72,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["guild-handoff"] && (
+      {canAct && flags["guild-handoff"] && (
         <div className="stack">
           <h3>Guild Handoff Cards</h3>
           <label>Card<input value={cardTitle} onChange={(event) => setCardTitle(event.target.value)} maxLength={80} /></label>
@@ -85,7 +89,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["clarity-map"] && (
+      {canAct && flags["clarity-map"] && (
         <div className="stack">
           <h3>Clarity Map Check</h3>
           <label>One line<input value={mapLine} onChange={(event) => setMapLine(event.target.value)} maxLength={120} /></label>
@@ -99,7 +103,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["song-of-day"] && (
+      {canAct && flags["song-of-day"] && (
         <div className="stack">
           <h3>Song of the Day</h3>
           <label>Best deed<input value={deed} onChange={(event) => setDeed(event.target.value)} maxLength={120} /></label>
@@ -111,7 +115,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags.dormancy && (
+      {canAct && flags.dormancy && (
         <div className="stack">
           <h3>Dormancy</h3>
           <p className="fine">{world?.founding?.dormant ? "Dormant. Upkeep is zero until real work arrives." : "Awake."}</p>
@@ -121,7 +125,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["breath-gate"] && (
+      {canAct && flags["breath-gate"] && (
         <div className="stack">
           <h3>Breath Gate</h3>
           <label>Self-reported breath count<input type="number" min={1} max={40} value={breaths} onChange={(event) => setBreaths(Number(event.target.value))} /></label>
@@ -132,7 +136,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["recovery-charge"] && (
+      {canAct && flags["recovery-charge"] && (
         <div className="stack">
           <h3>Recovery Charge</h3>
           <p className="fine">Private by default. The real body leads. Nothing here rewards overtraining.</p>
@@ -143,7 +147,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["open-first"] && (
+      {canAct && flags["open-first"] && (
         <div className="stack">
           <h3>Open First</h3>
           <label>Invite<input value={target} onChange={(event) => setTarget(event.target.value)} maxLength={40} /></label>
@@ -159,7 +163,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["lucid-crossing"] && (
+      {canAct && flags["lucid-crossing"] && (
         <div className="stack">
           <h3>Lucid Crossing</h3>
           <p className="fine">Two ledgers, one sleeper. The waking breath count stays on the waking ledger. The crossing count stays on the dream ledger. Dream content is never stored.</p>
@@ -174,7 +178,7 @@ export function FoundersGallery({
         </div>
       )}
 
-      {flags["spark-ledger"] && (
+      {canAct && flags["spark-ledger"] && (
         <div className="stack">
           <h3>Spark Ledger</h3>
           <p className="fine">A real person who joins or engages through your Legend invitation lights a Spark and records who brought them. Featured News needs your yes.</p>

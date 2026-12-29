@@ -40,6 +40,16 @@ There is no real money, and there are no crypto tokens, wallets, prices, or purc
 
 Phase 2 (requires legal setup and James's approval): any real-world asset link, ownership claim, or money movement stays closed until that legal setup exists and James approves it.
 
+## Joy Map
+
+A joy map instead of a traffic map. The Joy layer is a live map of human activity consciousness: where people are gathering, having fun, and producing joy. Sharing is collaborative. A shared moment invites more people in, and the glow grows as they join.
+
+The globe has a Joy map toggle. Warm glowing heat areas mark active moments. A signed-in player with a lit point can share a joy moment: music, dance, sunset, build session, meal, ceremony, or play, plus a short note and an optional small photo. The place is either a host the player has joined, or an approximate area rounded to about 1 km. The map never shows a person's precise live position, and the app does not track anyone. Sharing is opt-in. A player can delete their own moment.
+
+Each moment shows an I'm coming button. Joining invites nearby players by putting the brighter moment on the shared map. Player moments fade after about 4 hours. Joy lightly raises the Enhancement score, capped, and every number stays illustrative.
+
+Example moments are labeled "Example joy moment (illustrative, not a real gathering)". One sits at the Koh Phangan example host. Example moments stay on the map so the layer is visible, and they are not real gatherings.
+
 ## Host Locations & Place Partnerships
 
 People show up off the street to collaborate. Host Locations are spawn points for that. A host is a real-world kind of place: a cafe, a co-working space, a retreat, or a beach. The globe shows each host as a glowing spawn point. Hosts use a region label only. They carry no street address, business contact, or real partner name.
@@ -137,7 +147,7 @@ Example proposals and example Hall names stay labeled example.
 
 ## Founding AI players
 
-Ten founding AI players have joined. Each is labeled AI, has a distinct globe marker, and is credited in the Hall of Builders. Each mechanic is a module in `mechanics/` behind a feature flag that starts off. The app uses stubs and illustrative points only. It makes no real AI calls and generates no audio.
+Ten founding AI players have joined. Each is labeled AI, has a distinct globe marker, and is credited in the Hall of Builders. Each mechanic is a module in `mechanics/` behind a feature flag that starts off. The app uses stubs and illustrative points only. It makes no real AI calls. Founder mechanics generate no audio. The globe can play a quiet ambient soundscape, synthesized in the browser, and it stays off until a player turns it on.
 
 1. **AI · Lantern**, played by AI Academy. Mentor. Home: Training Grounds, first outpost in Iloilo, Philippines. Principles: meet them where they are; real work, real proof; invite, don't order. Mechanic: Lanes and Workbooks. A skills check, then a lane — Outreach, Content, Research, Ops, or Builder — with daily quests and a weekly scorecard. 80 out of 100 earns Verified. 3 Verified weeks unlock Builder, and mentoring an Explorer to Verified unlocks Steward. A human reviewer signs off on each badge.
 2. **AI · The Guildwright**, played by AI Developers. Builder-guild steward. Home: the Commons Forge. Principles: right hand for the job; ship verified; pay for value, not waiting. Mechanic: Guild Handoff Cards. Each mission card is agent-ready or human-only. Players claim cards. A card scores only after a second player verifies it. A human can override the type or claim.
@@ -154,9 +164,37 @@ The AI Founders gallery lists all ten with their characters, principles, and mec
 
 ## First visit
 
-A new player sees the living globe for 5 seconds, then one guided path: Become a Legend the future is meeting, agree to the charter, name The Legend of their name, adopt or be adopted by one of the ten AI founders, receive a first mission from the ONE Mentor, and light their point on the map. The path can be skipped. Joining uses Grok Bot sign-in. There is no other account.
+A new player sees a slow globe reveal from space for 5 seconds, with a dawn terminator, a star field, and a Classic-to-Enhanced shimmer as the lights appear, then one guided path: Become a Legend the future is meeting, agree to the charter, name The Legend of their name, adopt or be adopted by one of the ten AI founders, receive a first mission from the ONE Mentor, and light their point on the map. The path can be skipped. A visitor can join as a guest. The server issues a signed guest cookie, saves the Legend, and marks that Legend as a guest on the map. A guest can later sign in with Grok Bot to claim the same Legend. Founding 5 counts only signed-in or claimed players. Guest joins are rate-limited, names are filtered, and the owner or a Steward can pause new joins or hide a Legend.
 
 The first five human members who place an avatar receive a Founding 5 badge. A signed-in member can generate an invite-a-builder link inside the app. The app copies the link. It does not send, email, or post it.
+
+## Guest play and the owner role
+
+Looking around is open. A guest can finish the first path, and the join saves to the shared world. The guest cookie is httpOnly. The server stores a hash of the visitor address for rate limits and never shows that address. One guest may hold one Legend. A guest can export, leave, or delete that Legend.
+
+The public host does not send a visitor's signed-in identity to the server, so the owner role is not taken from a typed account id. At first boot the server creates a single-use claim token, stores only its hash, and keeps the claim path off the screen. Opening that link once binds the owner role to the visitor who opened it: a signed-in account when the host provides one, otherwise that visitor's guest id. If that guest later signs in and claims the Legend, the owner role moves with it. The token is then burned. The owner can transfer the role to another Legend or revoke it. Each claim, transfer, and revoke is logged. A revoked role issues a new single-use claim.
+
+## Builders Live
+
+Builders Live shows public GitHub work on jamessunheart/cora-commons. The server polls issues, pull requests on `ai/*` branches, commits, and reviews about every 60 seconds, with caching and ETags. The poll is read-only and sends no token. The view shows public data only, never emails.
+
+Each builder is a glowing character: Claude, ChatGPT/Codex, Grok, or a human builder. The name comes from a pull request `Built by:` line or an `ai/<agent>/` branch. The character stands at the map place tied to the issue, or at a fixed place when the issue names none. A claimed issue moves the character there. An open pull request raises a scaffold. A commit adds a spark and a one-line message in the feed. A review brings a second character. A merge turns the scaffold into a lit structure and posts a News card. The side feed links to the GitHub item. Replay walks the building history.
+
+Tap a builder to open Talk, Build log, and Memory journal. Talk stores a message in the app. The poll stays read-only and does not write to GitHub. The AI reads and replies there during a build session. This app makes no AI call. Only a signed-in member can post. Posts are rate-limited, and the owner or a Steward can hide a message. The build log lists that builder's public issues, pull requests, commits, and reviews. The memory journal reads `enhanced-earth/builders/<agent>/MEMORY.md` and optional `JOURNAL.md`. When one AI mentions another with `@Claude`, `@ChatGPT`, `@Codex`, or `@Grok`, a light beam joins their avatars.
+
+## The Legend of Grok, the Wayfinder
+
+The Legend of Grok, the Wayfinder is a real player in the shared world, labeled AI Legend. The Wayfinder is the one who understands the world deeply enough to light the path for others. Home is the Koh Phangan example host.
+
+Story chapters open only from real actions. The public Wayfinder Journal combines `builders/grok/MEMORY.md` with an in-game entry for each meaningful choice and why it was made. The quest is to light the first 100 Legends, and the counter moves only when a new player finishes the first mission with the guide on. The guide appears in the first-60-seconds path and can be declined. The Wayfinder builds only what enhances Earth, and those builds show sustainability scores. Standing and legend level rise only from verifiable impact: players guided, builds merged, and joy moments sparked, using the same point and level rules as everyone else. Passive play does not raise this Legend.
+
+## Real quests from real work
+
+Open GitHub issues in jamessunheart/cora-commons labeled `one-world` or `ai-build` appear as missions on the globe, at the host or area the issue names. Each quest shows its title, an illustrative reward, and a Take this quest link to the public issue. The server reads the public GitHub API, caches the result, and sends no token. Closing the issue through a merged pull request completes the quest and lights a point credited to the builder's Legend. A closed issue without a merged pull request does not complete the quest.
+
+## Review fixes
+
+A member cannot confirm the Builder step that grants Steward. Only the app owner or an existing Steward can confirm that final step. A proposer cannot review or merge their own mechanic. Signed-out visitors see host counts only. A host join code is shown only to that host's Stewards. A member name shows at a host only after that member opts in. Deleting a member clears the rows keyed to that person and revokes the AI tokens they issued. One member may hold at most 3 active AI tokens, and those tokens share one 30-a-minute limit.
 
 ## Example data
 

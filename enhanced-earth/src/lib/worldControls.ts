@@ -19,7 +19,9 @@ export async function canControlWorld(owner: string | null): Promise<boolean> {
   if (!owner) return false;
   const sub = accountSub(owner);
   const ownerSub = configuredOwnerSub();
-  if (ownerSub !== "" && sub === ownerSub) return true;
+  const claimed = await claimedOwnerSub();
+  if (ownerSub !== "" && (sub === ownerSub || owner === ownerSub)) return true;
+  if (claimed !== "" && (sub === claimed || owner === claimed)) return true;
   const rows = await sql<{ membership_level: string }>(
     `select membership_level from player_state where owner_key = $1`,
     [owner],
@@ -27,16 +29,26 @@ export async function canControlWorld(owner: string | null): Promise<boolean> {
   return rows[0]?.membership_level === "steward";
 }
 
+async function claimedOwnerSub(): Promise<string> {
+  const { claimedOwnerKey } = await import("./ownerClaim");
+  return (await claimedOwnerKey()) ?? "";
+}
+
 export async function assertCanControlWorld(owner: string, kind: string) {
   const rows = await sql<{ membership_level: string }>(
     `select membership_level from player_state where owner_key = $1`,
     [owner],
   );
+  const localOwner = configuredOwnerSub();
+  const claimed = await claimedOwnerSub();
+  const ownerSub = (localOwner !== "" && (owner === localOwner || accountSub(owner) === localOwner))
+    ? localOwner
+    : claimed;
   const allowed = mayChangeWorldControls({
     kind,
-    sub: accountSub(owner),
+    sub: owner === ownerSub ? ownerSub : accountSub(owner),
     membershipLevel: rows[0]?.membership_level ?? null,
-    ownerSub: configuredOwnerSub(),
+    ownerSub,
   });
   if (!allowed) throw new Error("need_world_control");
 }
@@ -70,7 +82,10 @@ export async function actorLabel(owner: string): Promise<string> {
   );
   const name = rows[0]?.avatar_name || rows[0]?.legend_name;
   if (name) return name;
-  return accountSub(owner) === configuredOwnerSub() ? "App owner" : "A Steward";
+  const localOwner = configuredOwnerSub();
+  const claimed = await claimedOwnerSub();
+  if (localOwner !== "" && (owner === localOwner || accountSub(owner) === localOwner)) return "App owner";
+  return claimed !== "" && (owner === claimed || accountSub(owner) === claimed) ? "App owner" : "A Steward";
 }
 
 export async function logWorldControl(owner: string, control: string, oldValue: string, newValue: string) {
