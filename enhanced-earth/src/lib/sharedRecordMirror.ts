@@ -1,11 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
-import { sql } from "./db";
+import { sql, withTransaction } from "./db";
 import {
   SharedRecordWriteError,
   assertAppendOnly,
+  assertRevocationsAllowed,
   latestPublicRows,
   parseIncomingEvent,
   visibleEvents,
+  type ActorRole,
   type PublicRecordRow,
   type StoredRecordEvent,
 } from "./sharedRecordRules";
@@ -17,7 +19,9 @@ type EventRow = {
   seq: number | string;
   event_id: string;
   consent: StoredRecordEvent["consent"];
+  builder_id: string;
   builder_name: string;
+  actor_role: ActorRole;
   status: StoredRecordEvent["status"];
   piece_title: string | null;
   occurred_at: string | Date;
@@ -35,7 +39,9 @@ const asEvent = (row: EventRow): StoredRecordEvent => ({
   seq: Number(row.seq),
   event_id: row.event_id,
   consent: row.consent,
+  builder_id: row.builder_id,
   builder_name: row.builder_name,
+  actor_role: row.actor_role,
   status: row.status,
   piece_title: row.piece_title,
   occurred_at: new Date(row.occurred_at).toISOString(),
@@ -51,19 +57,27 @@ const asEvent = (row: EventRow): StoredRecordEvent => ({
 
 async function readEvents(): Promise<StoredRecordEvent[]> {
   const rows = await sql<EventRow>(
-    `select seq, event_id, consent, builder_name, status, piece_title, occurred_at,
+    `select seq, event_id, consent, builder_id, builder_name, actor_role, status, piece_title, occurred_at,
             kind, by_name, receipt, event, verdict, recorded_by, url, revokes
      from shared_record_events order by seq asc`,
   );
   return rows.map(asEvent);
 }
 
-export async function readPublicSharedRecord(): Promise<PublicRecordRow[]> {
-  return latestPublicRows(await readEvents());
+export async function readPublicSharedRecord(now = Date.now()): Promise<PublicRecordRow[]> {
+  return latestPublicRows(await readEvents(), now);
 }
 
 export async function readFullSharedRecord(): Promise<StoredRecordEvent[]> {
   return visibleEvents(await readEvents());
+}
+
+export async function hasSharedRecordGrant(owner: string): Promise<boolean> {
+  const rows = await sql<{ owner_key: string }>(
+    `select owner_key from shared_record_grants where owner_key = $1 and scope = 'full_read'`,
+    [owner],
+  );
+  return rows.length > 0;
 }
 
 export function sharedRecordTokenOk(header: string | null): boolean {
@@ -75,40 +89,49 @@ export function sharedRecordTokenOk(header: string | null): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export async function writeSharedRecord(rows: unknown): Promise<{ appended: number }> {
+export async function writeSharedRecord(rows: unknown, now = Date.now()): Promise<{ appended: number }> {
   if (!Array.isArray(rows)) throw new SharedRecordWriteError("record_rows", "Shared Record writes need a rows array.");
-  const incoming = rows.slice(0, 200).map(parseIncomingEvent);
-  const existing = await sql<{ seq: number | string; event_id: string }>(
-    `select seq, event_id from shared_record_events`,
-  );
-  assertAppendOnly(
-    incoming,
-    existing.map((row) => ({ seq: Number(row.seq), event_id: row.event_id })),
-  );
-  for (const row of incoming) {
-    await sql(
-      `insert into shared_record_events (
-         seq, event_id, consent, builder_name, status, piece_title, occurred_at,
-         kind, by_name, receipt, event, verdict, recorded_by, url, revokes
-       ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [
-        row.seq,
-        row.eventId,
-        row.consent,
-        row.builderName,
-        row.status,
-        row.pieceTitle,
-        row.occurredAt,
-        row.kind,
-        row.byName,
-        row.receipt,
-        row.event,
-        row.verdict,
-        row.recordedBy,
-        row.url,
-        row.revokes,
-      ],
+  const incoming = rows.slice(0, 200).map((row) => parseIncomingEvent(row, now));
+  return withTransaction(async (query) => {
+    await query(`lock table shared_record_events in exclusive mode`);
+    const existing = await query<{ seq: number | string; event_id: string; builder_id: string }>(
+      `select seq, event_id, builder_id from shared_record_events`,
     );
-  }
-  return { appended: incoming.length };
+    assertAppendOnly(
+      incoming,
+      existing.map((row) => ({ seq: Number(row.seq), event_id: row.event_id })),
+    );
+    assertRevocationsAllowed(
+      incoming,
+      existing.map((row) => ({ event_id: row.event_id, builder_id: row.builder_id })),
+    );
+    for (const row of incoming) {
+      await query(
+        `insert into shared_record_events (
+           seq, event_id, consent, builder_id, builder_name, actor_role, status, piece_title, occurred_at,
+           kind, by_name, receipt, event, verdict, recorded_by, url, revokes
+         ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [
+          row.seq,
+          row.eventId,
+          row.consent,
+          row.builderId,
+          row.builderName,
+          row.actorRole,
+          row.status,
+          row.pieceTitle,
+          row.occurredAt,
+          row.kind,
+          row.byName,
+          row.receipt,
+          row.event,
+          row.verdict,
+          row.recordedBy,
+          row.url,
+          row.revokes,
+        ],
+      );
+    }
+    return { appended: incoming.length };
+  });
 }

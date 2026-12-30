@@ -1,10 +1,14 @@
-/** Consent, public allowlist, and append-only checks for the Shared Record mirror. */
+/** Consent, public allowlist, freshness, and append-only checks for the Shared Record mirror. */
 
 export const PUBLIC_RECORD_KEYS = ["name", "status", "piece", "time"] as const;
 export const PUBLIC_STATUSES = ["building", "paused", "away"] as const;
+export const PUBLIC_PIECE_PLACEHOLDER = "Untitled piece";
+export const BUILDING_FRESH_MS = 45 * 60 * 1000;
+export const ACTOR_ROLES = ["builder", "steward", "owner"] as const;
 
 export type ConsentValue = "yes" | "no" | "revoked";
 export type PublicStatus = (typeof PUBLIC_STATUSES)[number];
+export type ActorRole = (typeof ACTOR_ROLES)[number];
 export type PublicRecordRow = {
   name: string;
   status: PublicStatus;
@@ -16,7 +20,9 @@ export type StoredRecordEvent = {
   seq: number;
   event_id: string;
   consent: ConsentValue;
+  builder_id: string;
   builder_name: string;
+  actor_role: ActorRole;
   status: PublicStatus | null;
   piece_title: string | null;
   occurred_at: string;
@@ -34,9 +40,11 @@ export type IncomingRecordEvent = {
   seq: number;
   eventId: string;
   consent: ConsentValue;
+  builderId: string;
   builderName: string;
+  actorRole: ActorRole;
   status: PublicStatus;
-  pieceTitle: string;
+  pieceTitle: string | null;
   occurredAt: string;
   kind: string | null;
   byName: string | null;
@@ -49,7 +57,7 @@ export type IncomingRecordEvent = {
 };
 
 export class SharedRecordWriteError extends Error {
-  code: "record_rows" | "consent" | "duplicate" | "replay" | "order" | "event";
+  code: "record_rows" | "consent" | "duplicate" | "replay" | "order" | "event" | "revoke" | "time";
   constructor(code: SharedRecordWriteError["code"], message: string) {
     super(message);
     this.code = code;
@@ -62,11 +70,18 @@ const text = (value: unknown, max: number): string | null => {
   return clean || null;
 };
 
-export function consentOf(value: unknown): ConsentValue | null {
-  if (value === true || value === "yes" || value === "true") return "yes";
-  if (value === false || value === "no" || value === "false") return "no";
-  if (value === "revoked") return "revoked";
+/** The only place Notion Consent values are normalized. */
+function consentFromAdapter(value: unknown): ConsentValue | null {
+  if (value === "__YES__" || value === "yes" || value === true || value === "true") return "yes";
+  if (value === "__NO__" || value === "no" || value === false || value === "false") return "no";
+  if (value === "revoked" || value === "__REVOKED__") return "revoked";
   return null;
+}
+
+function actorRoleOf(value: unknown): ActorRole {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (raw === "steward" || raw === "owner") return raw;
+  return "builder";
 }
 
 export function publicStatusOf(value: unknown, kind?: unknown): PublicStatus {
@@ -78,59 +93,84 @@ export function publicStatusOf(value: unknown, kind?: unknown): PublicStatus {
   return "away";
 }
 
+export function sourceTimeOf(value: string, now = Date.now()): number {
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return now;
+  return Math.min(parsed, now);
+}
+
+export function publicStatusAt(row: Pick<StoredRecordEvent, "status" | "kind" | "occurred_at">, now = Date.now()): PublicStatus {
+  const status = publicStatusOf(row.status, row.kind);
+  if (status !== "building") return status;
+  return now - sourceTimeOf(row.occurred_at, now) > BUILDING_FRESH_MS ? "away" : "building";
+}
+
 export function mayReadFullRecord(input: {
   signedIn: boolean;
   isOwner: boolean;
   membershipLevel: string | null;
+  hasFullReadGrant: boolean;
 }): boolean {
   if (!input.signedIn) return false;
   if (input.isOwner) return true;
-  return input.membershipLevel === "builder" || input.membershipLevel === "steward";
+  if (input.membershipLevel === "steward") return true;
+  return input.membershipLevel === "builder" && input.hasFullReadGrant;
 }
 
-export function publicViewOf(row: StoredRecordEvent): PublicRecordRow {
+export function mayRevoke(input: {
+  actorId: string;
+  actorRole: ActorRole;
+  targetOwnerId: string | null;
+}): boolean {
+  if (input.actorRole === "owner" || input.actorRole === "steward") return true;
+  return Boolean(input.targetOwnerId) && input.actorId === input.targetOwnerId;
+}
+
+export function publicPieceOf(title: string | null | undefined): string {
+  const clean = typeof title === "string" ? title.replace(/\s+/g, " ").trim() : "";
+  return clean || PUBLIC_PIECE_PLACEHOLDER;
+}
+
+export function publicViewOf(row: StoredRecordEvent, now = Date.now()): PublicRecordRow {
   return {
     name: row.builder_name,
-    status: publicStatusOf(row.status, row.kind),
-    piece: row.piece_title ?? "",
-    time: new Date(row.occurred_at).toISOString(),
+    status: publicStatusAt(row, now),
+    piece: publicPieceOf(row.piece_title),
+    time: new Date(sourceTimeOf(row.occurred_at, now)).toISOString(),
   };
 }
 
 export function visibleEvents(rows: StoredRecordEvent[]): StoredRecordEvent[] {
+  const byId = new Map(rows.map((row) => [row.event_id, row]));
   const revokedIds = new Set<string>();
-  const revokedBuilders = new Map<string, number>();
   for (const row of rows) {
-    if (row.consent !== "revoked") continue;
-    if (row.revokes) revokedIds.add(row.revokes);
-    else revokedBuilders.set(row.builder_name, Math.max(revokedBuilders.get(row.builder_name) ?? 0, row.seq));
+    if (row.consent !== "revoked" || !row.revokes) continue;
+    const target = byId.get(row.revokes);
+    if (!target) continue;
+    if (!mayRevoke({ actorId: row.builder_id, actorRole: row.actor_role, targetOwnerId: target.builder_id })) continue;
+    revokedIds.add(target.event_id);
   }
-  return rows.filter((row) => {
-    if (row.consent !== "yes") return false;
-    if (revokedIds.has(row.event_id)) return false;
-    const cut = revokedBuilders.get(row.builder_name);
-    if (cut !== undefined && row.seq <= cut) return false;
-    return true;
-  });
+  return rows.filter((row) => row.consent === "yes" && !revokedIds.has(row.event_id));
 }
 
-export function latestPublicRows(rows: StoredRecordEvent[]): PublicRecordRow[] {
+export function latestPublicRows(rows: StoredRecordEvent[], now = Date.now()): PublicRecordRow[] {
   const latest = new Map<string, StoredRecordEvent>();
   for (const row of visibleEvents(rows)) {
-    const previous = latest.get(row.builder_name);
-    if (!previous || row.seq > previous.seq) latest.set(row.builder_name, row);
+    const previous = latest.get(row.builder_id);
+    if (!previous || row.seq > previous.seq) latest.set(row.builder_id, row);
   }
   return [...latest.values()]
     .sort((a, b) => a.builder_name.localeCompare(b.builder_name))
-    .map(publicViewOf);
+    .map((row) => publicViewOf(row, now));
 }
 
-export function parseIncomingEvent(item: unknown): IncomingRecordEvent {
+/** Trusted adapter for Notion Shared Record shapes and already-normalized writes. */
+export function adaptSharedRecordRow(item: unknown, now = Date.now()): IncomingRecordEvent {
   if (!item || typeof item !== "object") {
     throw new SharedRecordWriteError("event", "Each Shared Record write needs an event object.");
   }
   const row = item as Record<string, unknown>;
-  const consent = consentOf(row.Consent ?? row.consent);
+  const consent = consentFromAdapter(row.Consent ?? row.consent);
   if (!consent) throw new SharedRecordWriteError("consent", "Each Shared Record write needs a Consent field.");
   const eventId = text(row.id, 80) ?? text(row["Event ID"], 80) ?? text(row.eventId, 80);
   const seqRaw = row.seq ?? row.Seq ?? row["Event seq"];
@@ -138,19 +178,26 @@ export function parseIncomingEvent(item: unknown): IncomingRecordEvent {
   if (!eventId || !Number.isInteger(seq) || seq < 1) {
     throw new SharedRecordWriteError("event", "Each Shared Record write needs an immutable event id and an ordered seq.");
   }
+  const builderId = text(row["Builder ID"], 80) ?? text(row.builderId, 80) ?? text(row.builder_id, 80);
   const builderName = text(row.name, 80) ?? text(row.By, 80) ?? text(row.builder, 80);
   const occurred = text(row.time, 40) ?? text(row.Added, 40);
-  if (!builderName || !occurred || Number.isNaN(Date.parse(occurred))) {
-    throw new SharedRecordWriteError("event", "Each Shared Record write needs a builder name and a time.");
+  if (!builderId || !builderName || !occurred || Number.isNaN(Date.parse(occurred))) {
+    throw new SharedRecordWriteError("event", "Each Shared Record write needs a builder id, a builder name, and a time.");
+  }
+  const occurredMs = Date.parse(occurred);
+  if (occurredMs > now) {
+    throw new SharedRecordWriteError("time", "Shared Record times cannot be in the future.");
   }
   return {
     seq,
     eventId,
     consent,
+    builderId,
     builderName,
+    actorRole: actorRoleOf(row.Role ?? row.actorRole ?? row.actor_role),
     status: publicStatusOf(row.status ?? row.Status, row.Kind),
-    pieceTitle: text(row.piece, 160) ?? text(row.Event, 160) ?? "",
-    occurredAt: new Date(occurred).toISOString(),
+    pieceTitle: text(row.Piece, 160) ?? text(row.piece, 160),
+    occurredAt: new Date(occurredMs).toISOString(),
     kind: text(row.Kind, 40),
     byName: text(row.By, 80) ?? builderName,
     receipt: text(row.Receipt, 80),
@@ -160,6 +207,10 @@ export function parseIncomingEvent(item: unknown): IncomingRecordEvent {
     url: text(row.url, 240),
     revokes: text(row.revokes, 80) ?? text(row.Revokes, 80),
   };
+}
+
+export function parseIncomingEvent(item: unknown, now = Date.now()): IncomingRecordEvent {
+  return adaptSharedRecordRow(item, now);
 }
 
 export function assertAppendOnly(
@@ -181,5 +232,27 @@ export function assertAppendOnly(
     seenIds.add(row.eventId);
     seenSeqs.add(row.seq);
     last = row.seq;
+  }
+}
+
+export function assertRevocationsAllowed(
+  incoming: IncomingRecordEvent[],
+  existing: { event_id: string; builder_id: string }[],
+): void {
+  const owners = new Map(existing.map((row) => [row.event_id, row.builder_id]));
+  for (const row of incoming) {
+    if (row.consent === "yes" || row.consent === "no") {
+      owners.set(row.eventId, row.builderId);
+    }
+  }
+  for (const row of incoming) {
+    if (row.consent !== "revoked") continue;
+    if (!row.revokes) {
+      throw new SharedRecordWriteError("revoke", "A Shared Record revocation needs the event id it revokes.");
+    }
+    const targetOwnerId = owners.get(row.revokes) ?? null;
+    if (!mayRevoke({ actorId: row.builderId, actorRole: row.actorRole, targetOwnerId })) {
+      throw new SharedRecordWriteError("revoke", "Only the row owner, a steward, or the world owner can revoke that event.");
+    }
   }
 }

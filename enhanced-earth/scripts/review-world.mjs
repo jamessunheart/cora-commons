@@ -80,6 +80,8 @@ try {
   }
   const full = await fetch(`${base}/api/shared-record?full=1`);
   assert.equal(full.status === 401 || full.status === 403, true);
+  const originals = await fetch(`${base}/api/one-world-assets/gate.glb`);
+  assert.equal(originals.status === 403 || originals.status === 404, true);
   console.log("anonymous Shared Record reads stay on the public allowlist");
 } finally {
   if (child.pid) {

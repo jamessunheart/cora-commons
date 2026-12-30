@@ -3,6 +3,7 @@ import { canControlWorld } from "@/lib/worldControls";
 import { sql } from "@/lib/db";
 import {
   SharedRecordWriteError,
+  hasSharedRecordGrant,
   readFullSharedRecord,
   readPublicSharedRecord,
   sharedRecordTokenOk,
@@ -29,15 +30,16 @@ export async function GET(request: Request) {
   }
   const session = await resolvePlayer(request, false);
   if (!session.owner) {
-    return Response.json({ error: "A full Shared Record read needs a signed-in owner, builder, or steward." }, { status: 401, headers: NO_STORE });
+    return Response.json({ error: "A full Shared Record read needs a signed-in owner, steward, or granted builder." }, { status: 401, headers: NO_STORE });
   }
   const allowed = mayReadFullRecord({
     signedIn: session.kind === "person" || session.kind === "key",
     isOwner: await canControlWorld(session.owner),
     membershipLevel: await membershipLevel(session.owner),
+    hasFullReadGrant: await hasSharedRecordGrant(session.owner),
   });
   if (!allowed) {
-    return Response.json({ error: "Only the owner, a builder, or a steward can read the full Shared Record." }, { status: 403, headers: NO_STORE });
+    return Response.json({ error: "Private Shared Record events need the owner, a steward, or an explicit builder grant." }, { status: 403, headers: NO_STORE });
   }
   return Response.json({ rows: await readFullSharedRecord() }, { headers: NO_STORE });
 }

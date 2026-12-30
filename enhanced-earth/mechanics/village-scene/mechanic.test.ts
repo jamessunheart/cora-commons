@@ -56,4 +56,5 @@ test("the village loader draws every mesh and keeps stand-ins marked", () => {
   assert.equal(merge.includes("meshList"), true);
   assert.equal(village.includes("stand-in"), true);
   assert.equal(village.includes("privateAssets"), true);
+  assert.equal(village.includes("NEXT_PUBLIC_ONE_WORLD_PRIVATE_ASSETS"), false);
 });

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  PUBLIC_PIECE_PLACEHOLDER,
   PUBLIC_RECORD_KEYS,
   SharedRecordWriteError,
+  adaptSharedRecordRow,
   assertAppendOnly,
+  assertRevocationsAllowed,
   latestPublicRows,
   mayReadFullRecord,
   parseIncomingEvent,
@@ -11,6 +14,7 @@ import {
   type StoredRecordEvent,
 } from "./sharedRecordRules.ts";
 import {
+  hasSharedRecordGrant,
   readFullSharedRecord,
   readPublicSharedRecord,
   sharedRecordTokenOk,
@@ -18,11 +22,15 @@ import {
 } from "./sharedRecordMirror.ts";
 import { sql } from "./db.ts";
 
-const stamp = "2026-12-30T08:00:00.000Z";
+const now = Date.parse("2026-12-30T09:00:00.000Z");
+const stamp = "2026-12-30T08:50:00.000Z";
+const stale = "2026-12-30T08:00:00.000Z";
 
 function stored(partial: Partial<StoredRecordEvent> & Pick<StoredRecordEvent, "seq" | "event_id" | "builder_name">): StoredRecordEvent {
   return {
     consent: "yes",
+    builder_id: partial.builder_id ?? partial.builder_name.toLowerCase(),
+    actor_role: "builder",
     status: "building",
     piece_title: "Stand-in gate",
     occurred_at: stamp,
@@ -34,6 +42,22 @@ function stored(partial: Partial<StoredRecordEvent> & Pick<StoredRecordEvent, "s
     recorded_by: null,
     url: "https://example.invalid/private",
     revokes: null,
+    ...partial,
+  };
+}
+
+function notionRow(partial: Record<string, unknown> = {}) {
+  return {
+    id: "syn-notion",
+    seq: 1,
+    "Builder ID": "lumen",
+    By: "Lumen",
+    Consent: "__YES__",
+    Piece: "Welcome gate",
+    Status: "building",
+    Added: stamp,
+    Kind: "building",
+    Event: "secret workshop notes",
     ...partial,
   };
 }
@@ -53,7 +77,7 @@ test("the Shared Record mirror rejects a missing or wrong owner token", () => {
 test("anonymous public rows keep only the allowlisted fields", () => {
   const rows = latestPublicRows([
     stored({ seq: 1, event_id: "syn-1", builder_name: "Lumen" }),
-  ]);
+  ], now);
   assert.equal(rows.length, 1);
   assert.deepEqual(Object.keys(rows[0]).sort(), [...PUBLIC_RECORD_KEYS].sort());
   assert.deepEqual(rows[0], {
@@ -66,39 +90,122 @@ test("anonymous public rows keep only the allowlisted fields", () => {
   assert.equal(JSON.stringify(rows).includes("example.invalid"), false);
 });
 
-test("missing or unconsented rows are denied", () => {
-  assert.equal(visibleEvents([stored({ seq: 1, event_id: "syn-no", builder_name: "Lumen", consent: "no" })]).length, 0);
-  assert.throws(() => parseIncomingEvent({ id: "syn-missing", seq: 1, name: "Lumen", time: stamp }), SharedRecordWriteError);
+test("the public piece title never falls back to Event or another private field", () => {
+  const adapted = adaptSharedRecordRow(notionRow({ Piece: undefined, piece: undefined }), now);
+  assert.equal(adapted.pieceTitle, null);
+  assert.equal(adapted.event, "secret workshop notes");
+  const rows = latestPublicRows([
+    stored({ seq: 1, event_id: "syn-missing-title", builder_name: "Lumen", piece_title: null }),
+  ], now);
+  assert.equal(rows[0]?.piece, PUBLIC_PIECE_PLACEHOLDER);
+  assert.equal(JSON.stringify(rows).includes("secret workshop notes"), false);
 });
 
-test("full reads stay limited to owners, builders, and stewards", () => {
-  assert.equal(mayReadFullRecord({ signedIn: false, isOwner: false, membershipLevel: null }), false);
-  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: true, membershipLevel: "explorer" }), true);
-  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: false, membershipLevel: "steward" }), true);
-  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: false, membershipLevel: "builder" }), true);
-  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: false, membershipLevel: "explorer" }), false);
-  assert.equal(mayReadFullRecord({ signedIn: false, isOwner: true, membershipLevel: "steward" }), false);
+test("the trusted adapter reads Notion Piece and Consent shapes", () => {
+  const yes = adaptSharedRecordRow(notionRow(), now);
+  assert.equal(yes.consent, "yes");
+  assert.equal(yes.pieceTitle, "Welcome gate");
+  assert.equal(yes.builderId, "lumen");
+  const no = adaptSharedRecordRow(notionRow({ Consent: "__NO__", Piece: "Hidden stall" }), now);
+  assert.equal(no.consent, "no");
+  assert.equal(visibleEvents([
+    stored({ seq: 1, event_id: "syn-no", builder_name: "Lumen", consent: no.consent, piece_title: no.pieceTitle }),
+  ]).length, 0);
+});
+
+test("missing or unconsented rows are denied", () => {
+  assert.equal(visibleEvents([stored({ seq: 1, event_id: "syn-no", builder_name: "Lumen", consent: "no" })]).length, 0);
+  assert.throws(() => parseIncomingEvent({ id: "syn-missing", seq: 1, name: "Lumen", time: stamp }, now), SharedRecordWriteError);
+  assert.throws(() => parseIncomingEvent(notionRow({ Consent: undefined }), now), SharedRecordWriteError);
+  assert.throws(() => parseIncomingEvent(notionRow({ "Builder ID": undefined, builderId: undefined }), now), SharedRecordWriteError);
+  assert.throws(() => parseIncomingEvent(notionRow({ Added: undefined, time: undefined }), now), SharedRecordWriteError);
+});
+
+test("a building row older than 45 minutes is shown as away", () => {
+  const fresh = latestPublicRows([
+    stored({ seq: 1, event_id: "syn-fresh", builder_name: "Lumen", occurred_at: stamp, status: "building" }),
+  ], now);
+  assert.equal(fresh[0]?.status, "building");
+  const old = latestPublicRows([
+    stored({ seq: 1, event_id: "syn-stale", builder_name: "Lumen", occurred_at: stale, status: "building" }),
+  ], now);
+  assert.equal(old[0]?.status, "away");
+  assert.equal(old[0]?.time, stale);
+});
+
+test("future timestamps are rejected", () => {
+  assert.throws(
+    () => parseIncomingEvent(notionRow({ Added: "2026-12-30T10:00:00.000Z" }), now),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "time",
+  );
+});
+
+test("full reads stay limited to owners, stewards, and granted builders", () => {
+  assert.equal(mayReadFullRecord({ signedIn: false, isOwner: false, membershipLevel: null, hasFullReadGrant: false }), false);
+  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: true, membershipLevel: "explorer", hasFullReadGrant: false }), true);
+  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: false, membershipLevel: "steward", hasFullReadGrant: false }), true);
+  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: false, membershipLevel: "builder", hasFullReadGrant: false }), false);
+  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: false, membershipLevel: "builder", hasFullReadGrant: true }), true);
+  assert.equal(mayReadFullRecord({ signedIn: true, isOwner: false, membershipLevel: "explorer", hasFullReadGrant: true }), false);
+  assert.equal(mayReadFullRecord({ signedIn: false, isOwner: true, membershipLevel: "steward", hasFullReadGrant: true }), false);
 });
 
 test("revocation denies the earlier consented row", () => {
   const rows = [
-    stored({ seq: 1, event_id: "syn-keep", builder_name: "Lumen" }),
-    stored({ seq: 2, event_id: "syn-revoke", builder_name: "Lumen", consent: "revoked", revokes: "syn-keep", status: "away" }),
+    stored({ seq: 1, event_id: "syn-keep", builder_name: "Lumen", builder_id: "lumen" }),
+    stored({
+      seq: 2,
+      event_id: "syn-revoke",
+      builder_name: "Lumen",
+      builder_id: "lumen",
+      consent: "revoked",
+      revokes: "syn-keep",
+      status: "away",
+    }),
   ];
   assert.equal(visibleEvents(rows).length, 0);
-  assert.equal(latestPublicRows(rows).length, 0);
+  assert.equal(latestPublicRows(rows, now).length, 0);
+});
+
+test("one builder cannot revoke another builder's event by matching a display name", () => {
+  const target = stored({ seq: 1, event_id: "syn-lumen", builder_name: "Lumen", builder_id: "lumen" });
+  const stolen = stored({
+    seq: 2,
+    event_id: "syn-nia-revoke",
+    builder_name: "Lumen",
+    builder_id: "nia",
+    consent: "revoked",
+    revokes: "syn-lumen",
+    status: "away",
+  });
+  assert.equal(visibleEvents([target, stolen]).some((row) => row.event_id === "syn-lumen"), true);
+  assert.throws(
+    () => assertRevocationsAllowed(
+      [parseIncomingEvent(notionRow({
+        id: "syn-nia-revoke",
+        seq: 2,
+        "Builder ID": "nia",
+        By: "Lumen",
+        Consent: "revoked",
+        Revokes: "syn-lumen",
+      }), now)],
+      [{ event_id: "syn-lumen", builder_id: "lumen" }],
+    ),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "revoke",
+  );
 });
 
 test("duplicate and replay writes are rejected", () => {
   const first = parseIncomingEvent({
     id: "syn-dup",
     seq: 4,
+    builderId: "lumen",
     Consent: "yes",
     name: "Lumen",
     status: "paused",
-    piece: "Quiet bench",
+    Piece: "Quiet bench",
     time: stamp,
-  });
+  }, now);
   assertAppendOnly([first], []);
   assert.throws(() => assertAppendOnly([first], [{ seq: 4, event_id: "syn-dup" }]), (error: unknown) => {
     return error instanceof SharedRecordWriteError && error.code === "duplicate";
@@ -106,12 +213,13 @@ test("duplicate and replay writes are rejected", () => {
   const replay = parseIncomingEvent({
     id: "syn-replay",
     seq: 3,
+    builderId: "lumen",
     Consent: "yes",
     name: "Lumen",
     status: "away",
-    piece: "Quiet bench",
+    Piece: "Quiet bench",
     time: stamp,
-  });
+  }, now);
   assert.throws(() => assertAppendOnly([replay], [{ seq: 4, event_id: "syn-dup" }]), (error: unknown) => {
     return error instanceof SharedRecordWriteError && error.code === "replay";
   });
@@ -121,15 +229,17 @@ test("synthetic consented rows append, stay private when asked, and hide after r
   const existing = await sql<{ seq: number | string }>(`select coalesce(max(seq), 0) as seq from shared_record_events`);
   const base = Number(existing[0]?.seq ?? 0);
   const id = `syn-${Date.now()}`;
+  const fresh = new Date().toISOString();
   await writeSharedRecord([
     {
       id: `${id}-yes`,
       seq: base + 1,
-      Consent: "yes",
-      name: "Lumen",
-      status: "building",
-      piece: "Stand-in stall",
-      time: stamp,
+      "Builder ID": "lumen",
+      Consent: "__YES__",
+      By: "Lumen",
+      Status: "building",
+      Piece: "Stand-in stall",
+      Added: fresh,
       Kind: "building",
       Event: "private builder note",
       url: "https://example.invalid/secret",
@@ -137,11 +247,12 @@ test("synthetic consented rows append, stay private when asked, and hide after r
     {
       id: `${id}-no`,
       seq: base + 2,
-      Consent: "no",
-      name: "Hidden",
-      status: "building",
-      piece: "Should stay hidden",
-      time: stamp,
+      "Builder ID": "hidden",
+      Consent: "__NO__",
+      By: "Hidden",
+      Status: "building",
+      Piece: "Should stay hidden",
+      Added: fresh,
     },
   ]);
   const publicRows = await readPublicSharedRecord();
@@ -157,23 +268,37 @@ test("synthetic consented rows append, stay private when asked, and hide after r
     () => writeSharedRecord([{
       id: `${id}-yes`,
       seq: base + 3,
+      builderId: "lumen",
       Consent: "yes",
       name: "Lumen",
       status: "paused",
-      piece: "Stand-in stall",
-      time: stamp,
+      Piece: "Stand-in stall",
+      time: fresh,
     }]),
     (error: unknown) => error instanceof SharedRecordWriteError && error.code === "duplicate",
+  );
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `${id}-stolen`,
+      seq: base + 3,
+      "Builder ID": "nia",
+      By: "Lumen",
+      Consent: "revoked",
+      Piece: "Stand-in stall",
+      Added: fresh,
+      Revokes: `${id}-yes`,
+    }]),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "revoke",
   );
   await writeSharedRecord([{
     id: `${id}-revoke`,
     seq: base + 3,
+    "Builder ID": "lumen",
+    By: "Lumen",
     Consent: "revoked",
-    name: "Lumen",
-    status: "away",
-    piece: "Stand-in stall",
-    time: stamp,
-    revokes: `${id}-yes`,
+    Piece: "Stand-in stall",
+    Added: fresh,
+    Revokes: `${id}-yes`,
   }]);
   const after = await readPublicSharedRecord();
   assert.equal(after.some((row) => row.name === "Lumen" && row.piece === "Stand-in stall"), false);
@@ -182,4 +307,43 @@ test("synthetic consented rows append, stay private when asked, and hide after r
     [`${id}-yes`],
   );
   assert.equal(storedYes[0]?.event, "private builder note");
+});
+
+test("a builder grant is stored separately from membership", async () => {
+  const owner = `syn-grant-${Date.now()}`;
+  assert.equal(await hasSharedRecordGrant(owner), false);
+  await sql(
+    `insert into shared_record_grants (owner_key, scope) values ($1, 'full_read')`,
+    [owner],
+  );
+  assert.equal(await hasSharedRecordGrant(owner), true);
+});
+
+test("overlapping batch writes cannot both append the same next seq", async () => {
+  const existing = await sql<{ seq: number | string }>(`select coalesce(max(seq), 0) as seq from shared_record_events`);
+  const next = Number(existing[0]?.seq ?? 0) + 1;
+  const fresh = new Date().toISOString();
+  const first = writeSharedRecord([{
+    id: `syn-race-a-${next}`,
+    seq: next,
+    builderId: "lumen",
+    Consent: "yes",
+    name: "Lumen",
+    Piece: "Race A",
+    time: fresh,
+  }]);
+  const second = writeSharedRecord([{
+    id: `syn-race-b-${next}`,
+    seq: next,
+    builderId: "nia",
+    Consent: "yes",
+    name: "Nia",
+    Piece: "Race B",
+    time: fresh,
+  }]);
+  const results = await Promise.allSettled([first, second]);
+  const fulfilled = results.filter((result) => result.status === "fulfilled");
+  const rejected = results.filter((result) => result.status === "rejected");
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
 });

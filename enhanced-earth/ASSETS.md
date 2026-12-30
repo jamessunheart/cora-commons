@@ -18,6 +18,6 @@ Until a private source is configured, the shared village draws stand-in models. 
 
 ## Loading the originals later
 
-Set `NEXT_PUBLIC_ONE_WORLD_PRIVATE_ASSETS` to a private base URL. The default is empty, so the app keeps using the stand-ins. When the URL is set, the loader asks that private source for `gate.glb`, `stall.glb`, `boulders.glb`, `palm.glb`, `lodge.glb`, `tree.glb`, `boat.glb`, and `table.glb`. If a private file is missing, the matching stand-in stays in place.
+Set the server-only variable `ONE_WORLD_PRIVATE_ASSETS` to a private directory on the server. The default is empty, so the app keeps using the stand-ins. The browser never receives that path, a signed URL, or a credential. When the directory is set, an owner or steward can load `gate.glb`, `stall.glb`, `boulders.glb`, `palm.glb`, `lodge.glb`, `tree.glb`, `boat.glb`, and `table.glb` through `/api/one-world-assets/[file]`. If a private file is missing or the reader is not allowed, the matching stand-in stays in place.
 
 Do not commit Claude's original GLBs to this repository or to any other public repo.

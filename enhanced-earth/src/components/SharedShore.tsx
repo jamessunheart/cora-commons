@@ -8,7 +8,7 @@ import { TIDE_ACTION, newTide, tideLine as tideText, tideStep, type TideEvent } 
 import { openVillage, person } from "@/one/window.js";
 import { drawBuilders } from "@/one/builders.js";
 import { mountTide } from "@/one/tideCarry.js";
-import { privateSceneAssetsUrl } from "@/lib/sceneAssets";
+import { PRIVATE_ASSET_ROUTE } from "@/lib/sceneAssets";
 
 // The Koh Phangan village, drawn from the ONE scene file every version loads (public/one/village.scene.json).
 // It takes the same props as HostShore, so either can be used. Nothing about the layout or look belongs in this file.
@@ -95,7 +95,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
     const debug = process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).get("debug") === "1";
     openVillage({
       THREE, GLTFLoader, host: el, base: "/one/",
-      privateAssets: privateSceneAssetsUrl(),
+      privateAssets: PRIVATE_ASSET_ROUTE,
       debug,
       onNear: (place: Place | null) => { if (!gone) setNear(place); },
       onLabels: (list: Spot[], rect: (id: string) => Box | null) => {
