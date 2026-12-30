@@ -336,6 +336,8 @@ button, input, select { font: inherit; color: inherit; }
 .shore[data-shared-scene] .shore-label[data-going] { background: #ffe08a; color: #12302f; }
 .shore-hud .shore-hint { margin: 6px 0 0; color: #ffe08a; }
 
+.shore-hud .shore-stop { min-height: 44px; background: #ffe08a; color: #12302f; font-weight: 700; }
+
 .shore-canvas,
 .shore-canvas canvas {
   position: absolute;

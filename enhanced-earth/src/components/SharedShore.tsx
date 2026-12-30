@@ -13,6 +13,7 @@ import { builderCards, labelAt } from "@/lib/builderCard";
 import { conversation, startRounds } from "@/one/talk.js";
 import { checkText, lastCheck } from "@/one/check.js";
 import { clearNames, isTap, nameAt } from "@/one/names.js";
+import { freshPress, stopWhen } from "@/one/stop.js";
 import { ago, BUILDERS } from "@/one/builders.js";
 import { seatEvents, unread, type VillageEvent } from "@/lib/villageTalk";
 
@@ -27,6 +28,7 @@ type Village = {
   shot(name: string | null): void;
   goTo(id: string): void;
   going(): string | null;
+  stop(): void;
   jump(id: string): void;
   close(): void;
   stats(): { missing: string[]; fps?: number; shadows?: boolean; light?: boolean };
@@ -56,6 +58,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
   const goingTo = useRef<string | null>(null);
   const [going, setGoing] = useState<string | null>(null);
   const [tapped, setTapped] = useState(false);
+  const stopWalking = () => { village.current?.stop(); goingTo.current = null; setGoing(null); };
   const village = useRef<Village | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [near, setNear] = useState<Place | null>(null);
@@ -89,9 +92,9 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
       held.forEach((key) => { x += way[key][0]; y += way[key][1]; });
       village.current?.move(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
     };
-    const down = (event: KeyboardEvent) => { const key = event.key.toLowerCase(); if (way[key]) { held.add(key); event.preventDefault(); push(); } };
+    const down = (event: KeyboardEvent) => { const key = event.key.toLowerCase(); if (way[key]) { event.preventDefault(); if (freshPress(event, held.has(key))) { held.add(key); push(); } } };
     const up = (event: KeyboardEvent) => { held.delete(event.key.toLowerCase()); push(); };
-    const still = () => { held.clear(); push(); };
+    const still = () => { held.clear(); village.current?.stop(); goingTo.current = null; setGoing(null); };
     let from: [number, number] | null = null;
     let began: { x: number; y: number; t: number } | null = null;
     const spot = (event: PointerEvent) => ({ x: event.clientX, y: event.clientY, t: event.timeStamp });
@@ -111,7 +114,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    window.addEventListener("blur", still);
+    const stopListening = stopWhen(window, document, still);
     el.addEventListener("pointerdown", press);
     el.addEventListener("pointermove", drag);
     el.addEventListener("pointerup", tap);
@@ -255,7 +258,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
       gone = true;
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", still);
+      stopListening();
       village.current?.close();
       village.current = null;
     };
@@ -290,6 +293,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
         <div className="shore-hud">
           <p className="eyebrow">{near ? near.name : "Koh Phangan shore"}</p>
           <p role="status">{state === "failed" ? "The village could not open here. The globe still works." : state === "loading" ? "Flying down to the bay." : tideLine ? tideText(tide) : going ? `Walking to: ${going}.` : near ? near.says : "Follow the stone path."}</p>
+          {going && <p><button type="button" className="choice shore-stop" onClick={stopWalking}>Stop walking</button></p>}
           {state === "ready" && !tapped && !tideLine && <p className="shore-hint">Tap a name to walk there.</p>}
           {tideLine && tide.stage === "asking" && (
             <p>
