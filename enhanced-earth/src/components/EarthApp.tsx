@@ -24,6 +24,7 @@ const GlobeCanvas = dynamic(() => import("@/components/GlobeCanvas").then((mod) 
   loading: () => <div className="globe-poster" aria-hidden="true" />,
 });
 const HostShore = dynamic(() => import("@/components/HostShore").then((mod) => mod.HostShore), { ssr: false });
+const SharedShore = dynamic(() => import("@/components/SharedShore").then((mod) => mod.SharedShore), { ssr: false });
 const HostQr = dynamic(() => import("@/components/HostQr").then((mod) => mod.HostQr), { ssr: false });
 const FirstPath = dynamic(() => import("@/components/FirstPath").then((mod) => mod.FirstPath), { ssr: false });
 
@@ -72,6 +73,7 @@ export function EarthApp() {
   const [showQuests, setShowQuests] = useState(false);
   const [showLitPath, setShowLitPath] = useState(false);
   const [shoreOpen, setShoreOpen] = useState(false);
+  const [sharedMissing, setSharedMissing] = useState(false);
   const [shoreShot, setShoreShot] = useState<"desktop" | "phone" | null>(null);
   const [previewShore, setPreviewShore] = useState(false);
   const [sharedScenePreview, setSharedScenePreview] = useState(false);
@@ -199,6 +201,12 @@ export function EarthApp() {
       setPreviewShore(true);
     }
     if (params.get("shared-scene") === "1") setSharedScenePreview(true);
+    // The posted shared village is the shore that / opens. The mechanic flag stays off until it is turned on.
+    if (window.location.pathname === "/" || window.location.pathname === "") {
+      setSharedScenePreview(true);
+      setShoreOpen(true);
+      setPathSkipped(true);
+    }
     const local = readAgreement();
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const claim = (hash.get("claim") ?? params.get("claim") ?? "").trim();
@@ -371,6 +379,8 @@ export function EarthApp() {
     }
   }
 
+  // The one shared village shows when its flag is on. If any of its files is missing, the earlier shore opens instead.
+  const showShared = !sharedMissing && (sharedSceneOn(world?.builders?.flags ?? {}) || sharedScenePreview || shoreOpen);
   const showFirstPath = Boolean(pathGate === "show" && !pathSkipped && !world?.avatar && !world?.firstPathDone);
 
   async function skipFirstPath() {
@@ -688,10 +698,22 @@ export function EarthApp() {
         </aside>
       )}
       {showLitPath && <LitPathView onClose={() => setShowLitPath(false)} />}
-      {shoreOpen && (
+      {shoreOpen && showShared && (
+        <SharedShore
+          soundOn={soundOn}
+          shot={shoreShot}
+          tideLine={tideLineOn(world?.builders?.flags ?? {})}
+          onUnavailable={() => setSharedMissing(true)}
+          onClose={() => {
+            setShoreOpen(false);
+            setShoreShot(null);
+          }}
+        />
+      )}
+      {shoreOpen && !showShared && (
         <HostShore
           worldTree={worldTreeOn(world?.builders?.flags ?? {}) || previewShore}
-          sharedScene={sharedSceneOn(world?.builders?.flags ?? {}) || sharedScenePreview}
+          sharedScene={false}
           joyMoments={(world?.joyMoments ?? []).map((moment) => ({
             id: moment.id,
             lat: moment.lat,
