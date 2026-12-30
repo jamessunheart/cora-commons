@@ -35,18 +35,27 @@ test("fixed screenshot cameras and mobile budgets are named", () => {
   assert.equal(SHORE_CAMERAS.phone.width, 390);
   assert.equal(SHORE_CAMERAS.phone.fov > SHORE_CAMERAS.desktop.fov, true);
   assert.equal(SHORE_CAMERAS.phone.fov >= 80, true);
-  assert.equal(SHORE_CAMERAS.phone.fov > 74, true);
-  assert.equal(SHORE_CAMERAS.phone.position[1] < SHORE_CAMERAS.desktop.position[1], true);
-  assert.equal(SHORE_CAMERAS.phone.position[1] <= 0.34, true);
-  assert.equal(SHORE_CAMERAS.phone.position[1] < 0.44, true);
-  assert.equal(SHORE_CAMERAS.phone.position[2] < 1, true);
-  assert.equal(SHORE_CAMERAS.phone.position[2] < 1.4, true);
-  assert.equal(SHORE_CAMERAS.phone.target[1] < 0, true);
+  assert.equal(SHORE_CAMERAS.phone.position[1] >= 1.5, true);
+  assert.equal(SHORE_CAMERAS.phone.position[1] <= 1.75, true);
   assert.equal(SHORE_CAMERAS.desktop.position[0], -18.8);
   assert.equal(SHORE_CAMERAS.desktop.position[1], 1.38);
   assert.equal(SHORE_CAMERAS.desktop.fov, 46);
+  assert.equal(SHORE_CAMERAS.desktop.position[2], 5.8);
+  assert.equal(SHORE_CAMERAS.desktop.target[0], 6.4);
   assert.equal(SHORE_BUDGET.mobileFirstLoadMs, 3000);
   assert.equal(SHORE_BUDGET.maxTextureSize <= 256, true);
+});
+
+test("the portrait camera stands outside the fire ring", () => {
+  const land = shoreLandmarks();
+  const phone = SHORE_CAMERAS.phone;
+  const dist = Math.hypot(phone.position[0] - land.fire.x, phone.position[2] - land.fire.z);
+  assert.equal(phone.position[0] < land.fire.x - 2, true);
+  assert.equal(phone.position[2] > land.fire.z + 2, true);
+  assert.equal(dist > 2.4, true);
+  assert.equal(phone.target[0] > land.fire.x, true);
+  assert.equal(phone.target[0] < land.table.x, true);
+  assert.equal(phone.target[2] < phone.position[2], true);
 });
 
 test("the shore stays lazy and the fixed cameras are wired", () => {
@@ -64,6 +73,8 @@ test("the shore stays lazy and the fixed cameras are wired", () => {
   assert.equal(shore.includes("Builders resting"), true);
   assert.equal(shore.includes("distance <= 25"), true);
   assert.equal(shore.includes("distance >= 52"), true);
+  assert.equal(shore.includes(".slice(0, 3)"), true);
+  assert.equal(shore.includes('shot === "phone"'), true);
   assert.equal(readFileSync("src/components/GlobeCanvas.tsx", "utf8").includes("/textures/earth_day.webp"), true);
   assert.equal(statSync("public/textures/earth_day.webp").size < 80000, true);
   assert.equal(statSync("public/textures/globe_poster.webp").size < 30000, true);

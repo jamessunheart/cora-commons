@@ -756,6 +756,21 @@ export function HostShore({
       const height = root?.clientHeight || 1;
       const placed: { id: string; x: number; y: number; w: number }[] = [];
       const rank = (id: string) => (id === "fire" || id === "wayfinder" ? 0 : id === "table" || id === "welcome" || id === "quiet" ? 1 : 2);
+      const narrowView = width / height < 1;
+      const nearest = new Set<string>();
+      if (narrowView) {
+        const rankedNear = labels.map((label) => {
+          const box = new THREE.Box3().setFromObject(label.object);
+          const anchor = new THREE.Vector3();
+          if (box.isEmpty()) label.object.getWorldPosition(anchor);
+          else anchor.set((box.min.x + box.max.x) * 0.5, box.max.y, (box.min.z + box.max.z) * 0.5);
+          anchor.y += label.lift;
+          const projected = anchor.clone().project(camera);
+          const onScreen = projected.z < 1 && projected.x > -1.05 && projected.x < 1.05 && projected.y > -1.05 && projected.y < 1.05;
+          return { id: label.id, distance: anchor.distanceTo(camera.position), onScreen };
+        }).filter((item) => item.onScreen).sort((a, b) => a.distance - b.distance).slice(0, 3);
+        for (const item of rankedNear) nearest.add(item.id);
+      }
       const order = labels.map((label, index) => ({ label, index })).sort((a, b) => rank(a.label.id) - rank(b.label.id));
       labels.forEach((_, index) => {
         if (!host.children[index]) {
@@ -767,6 +782,10 @@ export function HostShore({
       order.forEach(({ label, index }) => {
         const node = host.children[index] as HTMLDivElement;
         node.textContent = label.text;
+        if (narrowView && !nearest.has(label.id)) {
+          node.style.opacity = "0";
+          return;
+        }
         const box = new THREE.Box3().setFromObject(label.object);
         const anchor = new THREE.Vector3();
         if (box.isEmpty()) label.object.getWorldPosition(anchor);
@@ -872,6 +891,13 @@ export function HostShore({
           walker.z += dz * 0.04;
         }
       } else walker.walking = false;
+      if (shot === "phone") {
+        walker.x = land.fire.x + 6.4;
+        walker.z = 1.15;
+        walker.goalX = land.table.x - 2.2;
+        walker.goalZ = 1.15;
+        walker.walking = false;
+      }
       wayfinder.position.set(walker.x, Math.sin(time * (walker.walking ? 8 : 2)) * 0.03, walker.z);
       walkerShadow.position.set(walker.x, 0.03, walker.z);
       const flicker = 0.82 + Math.sin(time * 13.0) * 0.12 + Math.sin(time * 21.0) * 0.08;
