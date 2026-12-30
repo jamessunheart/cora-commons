@@ -89,12 +89,24 @@ function hillGeometry(spots: [number, number, number, number, number][]) {
 function makeFigure(tint: number) {
   const group = new THREE.Group();
   const cloth = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.78 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc48a68, roughness: 0.7 });
   const glow = new THREE.MeshStandardMaterial({ color: 0x7ee0d2, emissive: 0x1f8f86, emissiveIntensity: 0.85, roughness: 0.4 });
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.42, 7), cloth);
-  torso.position.y = 0.98;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 8), skin);
-  head.position.y = 1.34;
+  const torsoGeo = new THREE.CylinderGeometry(0.13, 0.16, 0.42, 7);
+  torsoGeo.translate(0, 0.98, 0);
+  const headGeo = new THREE.SphereGeometry(0.145, 8, 8);
+  headGeo.translate(0, 1.34, 0);
+  const paint = (geo: THREE.BufferGeometry, color: THREE.Color) => {
+    const colors = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < geo.attributes.position.count; i += 1) {
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  };
+  paint(torsoGeo, new THREE.Color(tint));
+  paint(headGeo, new THREE.Color(0xc48a68));
+  const bodyGeo = mergeGeometries([torsoGeo, headGeo]);
+  const body = new THREE.Mesh(bodyGeo ?? torsoGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76 }));
   const band = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.025, 6, 10), glow);
   band.rotation.x = Math.PI / 2;
   band.position.y = 1.18;
@@ -106,7 +118,7 @@ function makeFigure(tint: number) {
     limbs[name] = limb;
     group.add(limb);
   }
-  group.add(torso, head, band);
+  group.add(body, band);
   group.userData.limbs = limbs;
   return group;
 }
@@ -256,17 +268,27 @@ export function HostShore({
           return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
         }
         void main() {
-          float n = noise(vWorld.xz * 0.7) * 0.55 + noise(vWorld.xz * 2.4) * 0.3 + noise(vWorld.xz * 7.0) * 0.15;
-          vec3 pale = vec3(0.91, 0.80, 0.56);
-          vec3 warm = vec3(0.80, 0.66, 0.42);
-          vec3 wet = vec3(0.50, 0.40, 0.28);
+          float n = noise(vWorld.xz * 0.38) * 0.46 + noise(vWorld.xz * 1.6) * 0.28 + noise(vWorld.xz * 5.2) * 0.16 + noise(vWorld.xz * 16.0) * 0.1;
+          float grain = noise(vWorld.xz * 26.0);
+          float ripple = noise(vWorld.xz * 3.4 + vec2(2.0, 0.0));
+          vec3 pale = vec3(0.94, 0.84, 0.60);
+          vec3 warm = vec3(0.74, 0.56, 0.34);
+          vec3 cool = vec3(0.84, 0.72, 0.50);
+          vec3 wet = vec3(0.36, 0.27, 0.18);
           float shore = -6.3 + sin(vWorld.x * 0.17) * 1.35 + sin(vWorld.x * 0.41) * 0.35;
-          float wetness = 1.0 - smoothstep(shore, shore + 3.4, vWorld.z);
-          vec3 color = mix(pale, warm, n);
-          color = mix(color, wet, wetness * 0.9);
-          float light = 0.48 + 0.52 * max(dot(normalize(vNormal), normalize(uSun)), 0.0);
+          float wetness = 1.0 - smoothstep(shore + 0.05, shore + 2.4, vWorld.z);
+          vec3 color = mix(pale, warm, smoothstep(0.22, 0.8, n));
+          color = mix(color, cool, grain * 0.28);
+          color *= 0.88 + grain * 0.16 + ripple * 0.08;
+          color = mix(color, wet, wetness * 0.92);
+          float foamLine = 1.0 - smoothstep(0.0, 0.34, abs(vWorld.z - shore));
+          color = mix(color, vec3(0.97, 0.95, 0.90), foamLine * 0.72);
+          float hx = noise(vWorld.xz * 0.9 + vec2(0.14, 0.0)) - noise(vWorld.xz * 0.9);
+          float hz = noise(vWorld.xz * 0.9 + vec2(0.0, 0.14)) - noise(vWorld.xz * 0.9);
+          vec3 bumped = normalize(vec3(-hx * 2.2, 1.0, -hz * 2.2));
+          float light = 0.46 + 0.54 * max(dot(bumped, normalize(uSun)), 0.0);
           float haze = smoothstep(18.0, 52.0, length(cameraPosition - vWorld));
-          color = mix(color * light, vec3(0.86, 0.72, 0.55), haze * 0.35);
+          color = mix(color * light, vec3(0.86, 0.72, 0.55), haze * 0.24);
           color = mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), color));
           gl_FragColor = vec4(color, 1.0);
         }
@@ -329,8 +351,8 @@ export function HostShore({
     scene.add(water);
 
     const foam = new THREE.Mesh(
-      stripGeometry(-40, 40, (x) => shoreline(x) - 0.35, 1.05, 0.03, 72),
-      new THREE.MeshBasicMaterial({ color: 0xfff8ee, transparent: true, opacity: 0.78, depthWrite: false }),
+      stripGeometry(-40, 40, (x) => shoreline(x) - 0.22, 0.72, 0.04, 96),
+      new THREE.MeshBasicMaterial({ color: 0xfffdf8, transparent: true, opacity: 0.94, depthWrite: false }),
     );
     scene.add(foam);
 
@@ -365,9 +387,23 @@ export function HostShore({
     scene.add(dressed);
     const shadowGeo = new THREE.CircleGeometry(0.55, 10);
     const shadowMat = new THREE.MeshBasicMaterial({ color: 0x3a2a18, transparent: true, opacity: 0.3, depthWrite: false });
-    const walkerShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    const shadowCanvas = document.createElement("canvas");
+    shadowCanvas.width = 64;
+    shadowCanvas.height = 64;
+    const shadowCtx = shadowCanvas.getContext("2d");
+    if (shadowCtx) {
+      const gradient = shadowCtx.createRadialGradient(32, 32, 3, 32, 32, 30);
+      gradient.addColorStop(0, "rgba(28, 16, 8, 0.78)");
+      gradient.addColorStop(0.45, "rgba(28, 16, 8, 0.34)");
+      gradient.addColorStop(1, "rgba(28, 16, 8, 0)");
+      shadowCtx.fillStyle = gradient;
+      shadowCtx.fillRect(0, 0, 64, 64);
+    }
+    const walkerShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.7, 1.15),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false }),
+    );
     walkerShadow.rotation.x = -Math.PI / 2;
-    walkerShadow.scale.setScalar(0.7);
     scene.add(walkerShadow);
     const shadowSpots: { x: number; z: number; scale: number }[] = [];
 
@@ -375,6 +411,29 @@ export function HostShore({
     let disposed = false;
     let dressKey = "";
     const started = performance.now();
+    const flames: THREE.Object3D[] = [];
+    let fireLight: THREE.PointLight | null = null;
+    const flameCanvas = document.createElement("canvas");
+    flameCanvas.width = 64;
+    flameCanvas.height = 128;
+    const flameCtx = flameCanvas.getContext("2d");
+    if (flameCtx) {
+      const glow = flameCtx.createRadialGradient(32, 86, 3, 32, 68, 48);
+      glow.addColorStop(0, "rgba(255, 246, 196, 1)");
+      glow.addColorStop(0.28, "rgba(255, 168, 48, 0.96)");
+      glow.addColorStop(0.62, "rgba(255, 78, 18, 0.62)");
+      glow.addColorStop(1, "rgba(180, 28, 0, 0)");
+      flameCtx.fillStyle = glow;
+      flameCtx.beginPath();
+      flameCtx.moveTo(32, 6);
+      flameCtx.bezierCurveTo(56, 46, 52, 104, 32, 122);
+      flameCtx.bezierCurveTo(12, 104, 8, 46, 32, 6);
+      flameCtx.fill();
+    }
+    const flameMap = new THREE.CanvasTexture(flameCanvas);
+    flameMap.colorSpace = THREE.SRGBColorSpace;
+    const restAnchor = new THREE.Object3D();
+    scene.add(restAnchor);
 
     function contact(x: number, z: number, scale = 1) {
       shadowSpots.push({ x, z, scale });
@@ -414,7 +473,7 @@ export function HostShore({
       return node;
     }
 
-    function instance(name: string, spots: [number, number][], lift = 0, baseScale = 1) {
+    function instance(name: string, spots: [number, number][], lift = 0, baseScale = 1, yaws?: number[]) {
       const source = kit.get(name);
       if (!source) return;
       source.updateMatrixWorld(true);
@@ -429,8 +488,8 @@ export function HostShore({
         batch.castShadow = name === "palm";
         spots.forEach((spot, index) => {
           dummy.position.set(spot[0], lift, spot[1]);
-          dummy.rotation.y = index * 0.65;
-          dummy.scale.setScalar(baseScale * (0.92 + (index % 3) * 0.07));
+          dummy.rotation.y = yaws ? yaws[index] ?? 0 : index * 0.65;
+          dummy.scale.setScalar(yaws ? baseScale : baseScale * (0.92 + (index % 3) * 0.07));
           dummy.updateMatrix();
           batch.setMatrixAt(index, dummy.matrix.clone().multiply(mesh.matrixWorld));
         });
@@ -449,67 +508,83 @@ export function HostShore({
       ]);
       instance("fern", [[-12, 9.4], [-4, 9.6], [4, 9.5], [12, 9.3], [17, 9.1]], 0.1);
       const welcome = place("welcome-arch", land.welcome.x, land.welcome.z);
+      flames.length = 0;
+      fireLight = null;
       const fire = place("fire-circle", land.fire.x, land.fire.z, 1.05);
       if (fire) {
-        const fireLight = new THREE.PointLight(0xff8c2e, 2.2, 6);
+        fire.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (mesh.isMesh && mesh.userData.flame) mesh.visible = false;
+        });
+        const flameMat = new THREE.MeshBasicMaterial({
+          map: flameMap,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          opacity: 0.96,
+        });
+        for (const yaw of mobile ? [0, Math.PI / 2] : [0, Math.PI / 2, Math.PI / 4]) {
+          const tongue = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.72), flameMat);
+          tongue.position.y = 0.44;
+          tongue.rotation.y = yaw;
+          fire.add(tongue);
+          flames.push(tongue);
+        }
+        fireLight = new THREE.PointLight(0xff8c2e, 2.4, 7);
         fireLight.position.set(0, 0.7, 0);
         fire.add(fireLight);
       }
       const table = place("shared-table", land.table.x, land.table.z, 1.55);
-      if (welcome) labels.push({ id: "welcome", text: "Welcome circle", object: welcome, lift: 2.9 });
-      if (fire) labels.push({ id: "fire", text: "Claude's fire", object: fire, lift: 1.7 });
-      if (table) labels.push({ id: "table", text: "Shared Table", object: table, lift: 1.35 });
+      if (welcome) labels.push({ id: "welcome", text: "Welcome circle", object: welcome, lift: 0.08 });
+      if (fire) labels.push({ id: "fire", text: "Claude's fire", object: fire, lift: 0.08 });
+      if (table) labels.push({ id: "table", text: "Shared Table", object: table, lift: 0.08 });
+      const lanternSpots: [number, number][] = [];
+      const flowerSpots: [number, number][] = [];
       for (const part of land.path) {
         if (part.kind === "path") continue;
-        const asset = ASSET_FOR[part.kind];
-        if (asset) place(asset, part.x, part.z, 0.95);
+        if (part.kind === "lantern") lanternSpots.push([part.x, part.z]);
+        else if (part.kind === "flower") flowerSpots.push([part.x, part.z]);
+        else {
+          const asset = ASSET_FOR[part.kind];
+          if (asset) place(asset, part.x, part.z, 0.95);
+        }
       }
       for (const part of land.quiet) {
-        const asset = ASSET_FOR[part.kind] ?? (part.kind === "path" ? "path-stone" : "");
-        const node = asset ? place(asset, part.x, part.z, part.kind === "path" ? 0.7 : 1.05) : null;
-        if (node && part.kind === "bench") labels.push({ id: "quiet", text: "Quiet Path", object: node, lift: 2.6 });
+        if (part.kind === "path") continue;
+        if (part.kind === "lantern") {
+          lanternSpots.push([part.x, part.z]);
+          continue;
+        }
+        const asset = ASSET_FOR[part.kind];
+        const node = asset ? place(asset, part.x, part.z, 1.05) : null;
+        if (node && part.kind === "bench") labels.push({ id: "quiet", text: "Quiet Path", object: node, lift: 0.08 });
       }
+      instance("lantern", lanternSpots, 0, 0.95);
       const line = litPathLine().map((point) => toShore(point.lat, point.lng));
+      const quietStones = land.quiet.filter((part) => part.kind === "path").map((part) => [part.x, part.z] as [number, number]);
       instance("path-stone", line.map((point) => [point.x, point.z] as [number, number]), 0, 0.58);
+      if (quietStones.length) instance("path-stone", quietStones, 0, 0.7);
       place("dock", 4.4, shoreline(4.4) - 0.4, 1, Math.PI / 2);
       place("longtail-boat", 7.2, shoreline(7.2) - 3.4, 1, 0.35, 0.02);
-      place("bamboo-hut", -7.2, 6.4);
-      place("bamboo-hut", 12.2, 6.6, 0.92, 0.25);
-      place("rock", -11, shoreline(-11) + 0.8);
-      place("rock", 14, shoreline(14) + 0.9, 0.85);
+      instance("bamboo-hut", [[-7.2, 6.4], [12.2, 6.6]], 0, 0.96, [0, 0.25]);
       place("bench", land.welcome.x + 2.4, land.welcome.z + 0.4, 1, -0.4);
-
-      const joys = live.current.joyMoments.slice(0, 6);
-      if (joys.length) {
-        const joyMesh = new THREE.InstancedMesh(
-          new THREE.SphereGeometry(0.12, 8, 8),
-          new THREE.MeshBasicMaterial({ color: 0xffc978 }),
-          joys.length,
-        );
-        const dummy = new THREE.Object3D();
-        joys.forEach((moment, index) => {
-          const spot = shoreSpot(moment.lat, moment.lng, { x: -12 + index * 4.5, z: 5.4 });
-          dummy.position.set(spot.x, 0.55, spot.z);
-          dummy.scale.setScalar(0.8 + moment.glow * 0.35);
-          dummy.updateMatrix();
-          joyMesh.setMatrixAt(index, dummy.matrix);
-        });
-        dressed.add(joyMesh);
-      }
 
       const landscape = [
         ...live.current.parcels.map((parcel) => parcel.sustainability),
         ...live.current.builds.map((build) => build.sustainability),
       ].slice(0, 6);
+      const fernSpots: [number, number][] = [];
+      const rockSpots: [number, number][] = [[-11, shoreline(-11) + 0.8], [14, shoreline(14) + 0.9]];
       landscape.forEach((score, index) => {
         const x = -16 + index * 6;
         if (score >= 60) {
-          place("fern", x, 10.6, 1.1, 0, 0.1);
-          place("flower", x + 1.2, 10.1);
-        } else {
-          place("rock", x, 10.5, 0.75);
-        }
+          fernSpots.push([x, 10.6]);
+          flowerSpots.push([x + 1.2, 10.1]);
+        } else rockSpots.push([x, 10.5]);
       });
+      if (fernSpots.length) instance("fern", fernSpots, 0.1, 1.1);
+      if (flowerSpots.length) instance("flower", flowerSpots, 0, 1);
+      instance("rock", rockSpots, 0, 0.85);
       flushShadows();
     }
 
@@ -528,11 +603,12 @@ export function HostShore({
         scene.add(group);
         crew.push({ builder: visible[crew.length], group, x: -4 + crew.length * 2.4, z: 6.4, goalX: 6, goalZ: 6, walking: false });
       }
+      const resting: THREE.Object3D[] = [];
       visible.forEach((builder, index) => {
         const member = crew[index];
         member.builder = builder;
         const structure = live.current.structures.find((item) => item.builderId === builder.id);
-        const rest = { x: -6 + index * 3.4, z: 4.3 };
+        const rest = { x: 11.4 + index * 0.85, z: 5.5 };
         const work = structure
           ? shoreSpot(structure.lat, structure.lng, { x: 4 + index * 3, z: 5.6 })
           : shoreSpot(builder.lat, builder.lng, { x: 2 + index * 3.2, z: 5.8 });
@@ -540,11 +616,30 @@ export function HostShore({
         member.goalX = building ? work.x : rest.x;
         member.goalZ = building ? work.z : rest.z;
         member.walking = building;
-        const existing = labels.find((label) => label.id === builder.id);
-        const text = `${builder.name} · ${building ? "building" : "resting"}`;
-        if (existing) existing.text = text;
-        else labels.push({ id: builder.id, text, object: member.group, lift: 1.7 });
+        if (building) {
+          const existing = labels.find((label) => label.id === builder.id);
+          const text = `${builder.name} · building`;
+          if (existing) existing.text = text;
+          else labels.push({ id: builder.id, text, object: member.group, lift: 0.08 });
+        } else resting.push(member.group);
       });
+      const restLabel = labels.find((label) => label.id === "resting");
+      if (resting.length) {
+        let sx = 0;
+        let sz = 0;
+        resting.forEach((figure) => {
+          sx += figure.position.x;
+          sz += figure.position.z;
+        });
+        restAnchor.position.set(sx / resting.length, 1.45, sz / resting.length);
+        const text = resting.length === 1 ? "Builder resting" : `Builders resting (${resting.length})`;
+        if (restLabel) {
+          restLabel.text = text;
+          restLabel.object = restAnchor;
+        } else labels.push({ id: "resting", text, object: restAnchor, lift: 0.08 });
+      } else if (restLabel) {
+        labels.splice(labels.indexOf(restLabel), 1);
+      }
     }
 
     Promise.all(SHORE_ASSETS.map((name) => loader.loadAsync(`/koh/${name}.glb`))).then((files) => {
@@ -557,7 +652,10 @@ export function HostShore({
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           const next = mats.map((mat) => {
             const standard = mat as THREE.MeshStandardMaterial;
-            if (standard.name === "fire") return new THREE.MeshBasicMaterial({ color: 0xffb15a });
+            if (standard.name === "fire") {
+              mesh.userData.flame = true;
+              return new THREE.MeshBasicMaterial({ color: 0xff8a32 });
+            }
             if (standard.name === "lantern" || standard.name === "crystal") {
               standard.emissive.copy(standard.color);
               standard.emissiveIntensity = 1.35;
@@ -606,7 +704,7 @@ export function HostShore({
         halo.position.y = 1.15;
         wayfinder.add(halo);
       }
-      labels.push({ id: "wayfinder", text: "AI Legend · Wayfinder", object: wayfinder, lift: 1.9 });
+      labels.push({ id: "wayfinder", text: "AI Legend · Wayfinder", object: wayfinder, lift: 0.08 });
       syncCrew();
       setReady(true);
     }).catch(() => {
@@ -656,8 +754,8 @@ export function HostShore({
       if (!host) return;
       const width = root?.clientWidth || 1;
       const height = root?.clientHeight || 1;
-      const placed: { x: number; y: number; w: number }[] = [];
-      const rank = (id: string) => (id === "fire" || id === "table" || id === "wayfinder" ? 0 : id === "welcome" || id === "quiet" ? 1 : 2);
+      const placed: { id: string; x: number; y: number; w: number }[] = [];
+      const rank = (id: string) => (id === "fire" || id === "wayfinder" ? 0 : id === "table" || id === "welcome" || id === "quiet" ? 1 : 2);
       const order = labels.map((label, index) => ({ label, index })).sort((a, b) => rank(a.label.id) - rank(b.label.id));
       labels.forEach((_, index) => {
         if (!host.children[index]) {
@@ -669,23 +767,49 @@ export function HostShore({
       order.forEach(({ label, index }) => {
         const node = host.children[index] as HTMLDivElement;
         node.textContent = label.text;
-        const projected = new THREE.Vector3();
-        label.object.getWorldPosition(projected);
-        projected.y += label.lift;
-        projected.project(camera);
+        const box = new THREE.Box3().setFromObject(label.object);
+        const anchor = new THREE.Vector3();
+        if (box.isEmpty()) label.object.getWorldPosition(anchor);
+        else anchor.set((box.min.x + box.max.x) * 0.5, box.max.y, (box.min.z + box.max.z) * 0.5);
+        const distance = anchor.distanceTo(camera.position);
+        anchor.y += label.lift;
+        const projected = anchor.clone().project(camera);
         let x = (projected.x * 0.5 + 0.5) * width;
         let y = (-projected.y * 0.5 + 0.5) * height;
         const half = Math.max(28, label.text.length * 3.4);
-        for (let step = 0; step < 6; step += 1) {
-          const hit = placed.some((other) => Math.abs(other.x - x) < other.w + half && Math.abs(other.y - y) < 16);
-          if (!hit) break;
+        const nudges = [[0, 0], [0, -16], [22, 0], [-22, 0], [0, -30], [28, -16], [-28, -16], [0, -44], [36, 0], [-36, 0]];
+        let placedOk = false;
+        for (const [dx, dy] of nudges) {
+          const tx = x + dx;
+          const ty = y + dy;
+          const hit = placed.some((other) => Math.abs(other.x - tx) < other.w + half + 4 && Math.abs(other.y - ty) < 18);
+          if (!hit) {
+            x = tx;
+            y = ty;
+            placedOk = true;
+            break;
+          }
+        }
+        const fade = distance <= 25 ? 1 : distance >= 52 ? 0 : 1 - (distance - 25) / 27;
+        const minX = half + 8;
+        const maxX = width - half - 8;
+        if (x < minX || x > maxX) {
+          x = Math.max(minX, Math.min(maxX, x));
           y -= 18;
         }
-        const crowded = placed.some((other) => Math.abs(other.x - x) < other.w + half && Math.abs(other.y - y) < 15);
-        placed.push({ x, y, w: half });
-        const visible = projected.z < 1 && x > 10 && x < width - 10 && y > 12 && y < height - 12 && !(crowded && rank(label.id) > 1);
-        node.style.transform = `translate(${x}px, ${y}px) translate(-50%, -140%)`;
-        node.style.opacity = visible ? "1" : "0";
+        for (let step = 0; step < 4; step += 1) {
+          const hit = placed.some((other) => Math.abs(other.x - x) < other.w + half + 4 && Math.abs(other.y - y) < 18);
+          if (!hit) break;
+          y -= 16;
+        }
+        const figure = placed.find((other) => other.id === "wayfinder");
+        if (figure && label.id === "table" && Math.abs(figure.x - x) < figure.w + half && y > figure.y && y < figure.y + 150) {
+          y = figure.y + 156;
+        }
+        const visible = placedOk && fade > 0.08 && projected.z < 1 && y > 12 && y < height - 12;
+        if (visible) placed.push({ id: label.id, x, y, w: half });
+        node.style.transform = `translate(${x}px, ${y}px) translate(-50%, calc(-100% - 3px))`;
+        node.style.opacity = visible ? String(fade) : "0";
       });
       while (host.children.length > labels.length) host.removeChild(host.lastChild as Node);
     };
@@ -706,7 +830,7 @@ export function HostShore({
       if (kit.size && nextKey !== dressKey) {
         dressKey = nextKey;
         dress();
-        labels.push({ id: "wayfinder", text: "AI Legend · Wayfinder", object: wayfinder, lift: 1.9 });
+        labels.push({ id: "wayfinder", text: "AI Legend · Wayfinder", object: wayfinder, lift: 0.08 });
       }
       if (kit.size) syncCrew();
 
@@ -733,6 +857,15 @@ export function HostShore({
       } else walker.walking = false;
       wayfinder.position.set(walker.x, Math.sin(time * (walker.walking ? 8 : 2)) * 0.03, walker.z);
       walkerShadow.position.set(walker.x, 0.03, walker.z);
+      const flicker = 0.82 + Math.sin(time * 13.0) * 0.12 + Math.sin(time * 21.0) * 0.08;
+      flames.forEach((flame, index) => {
+        const pulse = flicker + Math.sin(time * 17.0 + index) * 0.08;
+        flame.scale.set(0.9 + pulse * 0.16, 0.88 + pulse * 0.18, 1);
+        flame.rotation.z = Math.sin(time * 9.0 + index) * 0.08;
+        const mat = (flame as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        if (mat) mat.opacity = 0.72 + pulse * 0.28;
+      });
+      if (fireLight) fireLight.intensity = 1.5 + flicker * 1.7;
       wayfinder.rotation.y = Math.atan2(walker.goalX - walker.x, walker.goalZ - walker.z);
       swing(wayfinder, time, walker.walking);
 
@@ -745,9 +878,20 @@ export function HostShore({
           member.x += Math.sign(bx) * 0.035;
           member.z += Math.sign(bz) * 0.035;
         }
+        if (shot) {
+          member.x = member.goalX;
+          member.z = member.goalZ;
+          member.walking = false;
+        }
         member.group.position.set(member.x, 0, member.z);
         swing(member.group, time, member.walking);
       });
+      const restingNow = crew.filter((member) => member.builder && !BUILDING.has(member.builder.stage));
+      if (restingNow.length) {
+        const sx = restingNow.reduce((sum, member) => sum + member.x, 0) / restingNow.length;
+        const sz = restingNow.reduce((sum, member) => sum + member.z, 0) / restingNow.length;
+        restAnchor.position.set(sx, 1.45, sz);
+      }
 
       if (shot && preset) {
         camera.fov = preset.fov;

@@ -50,6 +50,9 @@ test("the shore stays lazy and the fixed cameras are wired", () => {
   assert.equal(shore.includes("SHORE_CAMERAS[shot]"), true);
   assert.equal(shore.includes("/draco/"), true);
   assert.equal(shore.includes("ACESFilmicToneMapping"), true);
+  assert.equal(shore.includes("Builders resting"), true);
+  assert.equal(shore.includes("distance <= 25"), true);
+  assert.equal(shore.includes("distance >= 52"), true);
   assert.equal(readFileSync("src/components/GlobeCanvas.tsx", "utf8").includes("/textures/earth_day.webp"), true);
   assert.equal(statSync("public/textures/earth_day.webp").size < 80000, true);
   assert.equal(statSync("public/textures/globe_poster.webp").size < 30000, true);

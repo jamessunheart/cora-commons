@@ -29,7 +29,7 @@ export const SHORE_BUDGET = {
 
 export const SHORE_CAMERAS = {
   desktop: { width: 1280, height: 800, fov: 46, position: [-18.8, 1.38, 5.8], target: [6.4, 0.62, -3.6] },
-  phone: { width: 390, height: 844, fov: 74, position: [-19.7, 0.74, 2.7], target: [2.0, 0.52, -1.45] },
+  phone: { width: 390, height: 844, fov: 74, position: [-18.3, 0.44, 1.4], target: [3.1, 0.02, -1.95] },
 } as const;
 
 export function toShore(lat: number, lng: number) {

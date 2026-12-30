@@ -176,7 +176,7 @@ button, input, select { font: inherit; color: inherit; }
   font-size: 9px;
   letter-spacing: 0.01em;
   white-space: nowrap;
-  transform: translate(-50%, -140%);
+  transform: translate(-50%, calc(-100% - 3px));
 }
 
 .shore-canvas,
