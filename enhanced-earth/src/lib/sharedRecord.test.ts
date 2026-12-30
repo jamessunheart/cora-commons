@@ -162,6 +162,18 @@ test("a building row older than 45 minutes is shown as away", () => {
   assert.equal(old[0]?.time, stale);
 });
 
+test("claiming or handing in a piece does not turn a working builder to away", () => {
+  const building = stored({ seq: 1, event_id: "b", builder_name: "Lumen" });
+  const later = (kind: string, status: StoredRecordEvent["status"] = "away") => stored({ seq: 2, event_id: "k", builder_name: "Lumen", kind, status });
+  for (const kind of ["claimed", "submitted", "reviewed"]) {
+    assert.equal(latestPublicRows([building, later(kind)], now)[0].status, "building", kind);
+  }
+  assert.equal(latestPublicRows([building, later("paused", "paused")], now)[0].status, "paused");
+  assert.equal(latestPublicRows([building, { ...later("away"), kind: null }], now)[0].status, "away");
+  assert.equal(latestPublicRows([{ ...building, occurred_at: stale }, later("claimed")], now)[0].status, "away");
+  assert.equal(latestPublicRows([{ ...building, consent: "no" }, later("claimed")], now)[0].status, "away");
+});
+
 test("future timestamps are rejected", () => {
   assert.throws(
     () => parseIncomingEvent(notionRow({ Added: "2026-12-30T10:00:00.000Z" }), now),

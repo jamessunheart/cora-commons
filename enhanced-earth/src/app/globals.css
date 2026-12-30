@@ -352,6 +352,31 @@ button, input, select { font: inherit; color: inherit; }
 
 .shore-back-short { display: none; }
 
+/* Who you are standing with, and what they last said they are making. */
+.shore-builder {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, calc(100% - 24px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(8, 7, 12, 0.78);
+  color: #f7f1e6;
+  font-size: 15px;
+  line-height: 1.35;
+}
+@media (min-width: 701px) and (max-width: 1080px) {
+  .shore-builder { left: auto; right: 12px; transform: none; }
+}
+.shore-builder p { margin: 0; overflow-wrap: anywhere; }
+.shore-builder p + p { margin-top: 3px; }
+.shore-builder-tag { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: rgba(247, 241, 230, 0.16); font-size: 12px; }
+.shore-builder-when { font-size: 12px; opacity: 0.8; }
+
 @media (max-width: 700px) {
   .shore-hud {
     top: auto;

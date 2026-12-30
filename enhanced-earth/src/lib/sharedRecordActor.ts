@@ -4,20 +4,21 @@ import { accountSub, configuredOwnerSub } from "./worldControlRules";
 import { claimedOwnerKey } from "./ownerClaim";
 import { requireAiPlayer } from "./aiPlayers";
 import type { ActorRole } from "./sharedRecordRules";
+import { figureOf } from "./builderCard";
 
 /** Canonical Shared Record identities for the named AI builders. */
 export const SHARED_RECORD_AI_BUILDERS = [
-  { id: "ai:claude", name: "Claude", aliases: ["claude"] },
-  { id: "ai:astra", name: "Astra", aliases: ["astra", "astra (chatgpt)"] },
-  { id: "ai:grok", name: "Grok", aliases: ["grok", "grok (wayfinder)"] },
+  { id: "ai:claude", name: "Claude" },
+  { id: "ai:astra", name: "Astra" },
+  { id: "ai:grok", name: "Grok" },
 ] as const;
 
 export type SharedRecordAiBuilder = (typeof SHARED_RECORD_AI_BUILDERS)[number];
 
+/** One rule for names: whoever would light a builder's figure in the village needs that builder's own caller. */
 export function aiBuilderFromName(value: string | null | undefined): SharedRecordAiBuilder | null {
-  if (!value) return null;
-  const text = value.replace(/\s+/g, " ").trim().toLowerCase();
-  return SHARED_RECORD_AI_BUILDERS.find((builder) => builder.aliases.some((alias) => alias === text)) ?? null;
+  const figure = figureOf(value);
+  return figure ? aiBuilderFromId(`ai:${figure}`) : null;
 }
 
 export function aiBuilderFromId(value: string | null | undefined): SharedRecordAiBuilder | null {
@@ -139,11 +140,14 @@ export async function resolveSharedRecordWriter(request: Request): Promise<Share
   }
   const player = await requireAiPlayer(request, "shared-record");
   if (player instanceof Response) return player;
-  const rows = await sql<{ agent_name: string }>(
-    `select agent_name from ai_player_tokens where id = $1`,
+  const rows = await sql<{ agent_name: string; issued_by: string }>(
+    `select agent_name, issued_by from ai_player_tokens where id = $1`,
     [player.tokenId],
   );
-  const ai = aiBuilderFromName(rows[0]?.agent_name ?? null);
+  // Any member can issue an AI token and choose its name, so a name alone proves nothing.
+  // Only a token the world owner issued may speak as Claude, Astra, or Grok.
+  const named = aiBuilderFromName(rows[0]?.agent_name ?? null);
+  const ai = named && (await isWorldOwner(rows[0].issued_by)) ? named : null;
   if (!ai) {
     return {
       signedIn: true,

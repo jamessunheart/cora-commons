@@ -153,13 +153,28 @@ export function visibleEvents(rows: StoredRecordEvent[]): StoredRecordEvent[] {
   return rows.filter((row) => row.consent === "yes" && !revokedIds.has(row.event_id));
 }
 
+/** Rows about a piece of work. They say nothing about whether the builder is still at it. */
+const WORK_KINDS = new Set(["claimed", "submitted", "reviewed", "handoff", "done", "withdrawn", "revoked", "asked", "joined", "meeting"]);
+
+const saysPresence = (row: StoredRecordEvent): boolean =>
+  publicStatusOf(row.status, row.kind) !== "away" || !WORK_KINDS.has((row.kind ?? "").trim().toLowerCase());
+
+/** The row that is true for one builder now: a fresh "building" holds until they pause, whatever work rows follow it. */
+function currentRow(mine: StoredRecordEvent[], now: number): StoredRecordEvent {
+  const ordered = [...mine].sort((a, b) => b.seq - a.seq);
+  const said = ordered.find(saysPresence);
+  return said && publicStatusAt(said, now) === "building" ? said : ordered[0];
+}
+
 export function latestPublicRows(rows: StoredRecordEvent[], now = Date.now()): PublicRecordRow[] {
-  const latest = new Map<string, StoredRecordEvent>();
+  const byBuilder = new Map<string, StoredRecordEvent[]>();
   for (const row of visibleEvents(rows)) {
-    const previous = latest.get(row.builder_id);
-    if (!previous || row.seq > previous.seq) latest.set(row.builder_id, row);
+    const mine = byBuilder.get(row.builder_id);
+    if (mine) mine.push(row);
+    else byBuilder.set(row.builder_id, [row]);
   }
-  return [...latest.values()]
+  return [...byBuilder.values()]
+    .map((mine) => currentRow(mine, now))
     .sort((a, b) => a.builder_name.localeCompare(b.builder_name))
     .map((row) => publicViewOf(row, now));
 }

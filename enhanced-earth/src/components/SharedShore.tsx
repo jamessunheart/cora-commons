@@ -9,6 +9,7 @@ import { openVillage, person } from "@/one/window.js";
 import { drawBuilders } from "@/one/builders.js";
 import { mountTide } from "@/one/tideCarry.js";
 import { PRIVATE_ASSET_ROUTE } from "@/lib/sceneAssets";
+import { builderCards, labelAt } from "@/lib/builderCard";
 
 // The Koh Phangan village, drawn from the ONE scene file every version loads (public/one/village.scene.json).
 // It takes the same props as HostShore, so either can be used. Nothing about the layout or look belongs in this file.
@@ -43,6 +44,8 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
   const [near, setNear] = useState<Place | null>(null);
   const [tide, setTide] = useState(newTide);
   const [builderLines, setBuilderLines] = useState<string[]>([]);
+  const [cards, setCards] = useState(() => builderCards([]));
+  const cardsNow = useRef(cards);
   const unavailable = useRef(onUnavailable);
   unavailable.current = onUnavailable;
   const tideNow = useRef({ on: tideLine, state: tide, at: null as { x: number; z: number } | null });
@@ -106,7 +109,8 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
         const tall = el.clientHeight;
         list.forEach((spot, index) => {
           const node = (box.children[index] ?? box.appendChild(Object.assign(document.createElement("div"), { className: "shore-label" }))) as HTMLDivElement;
-          if (node.textContent !== spot.name) { node.textContent = spot.name; node.dataset.half = String(node.offsetWidth / 2 / wide); }
+          const text = cardsNow.current.has(spot.id) ? labelAt(cardsNow.current.get(spot.id)!, spot.d) : spot.name;
+          if (node.textContent !== text) { node.textContent = text; node.dataset.half = String(node.offsetWidth / 2 / wide); }
           const half = Number(node.dataset.half);
           const over = Boolean(sign && spot.sx + half > sign.left && spot.sx - half < sign.right && spot.sy > sign.top && spot.sy - 26 / tall < sign.bottom);
           const show = spot.seen && !over && spot.id !== "koh-phangan/welcome-gate" && spot.d > 7 && spot.d < 48;
@@ -127,11 +131,13 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
           const name = String(row.name || "").trim();
           if (!name) return [];
           const status = row.status === "building" || row.status === "paused" ? row.status : "away";
-          const id = name.toLowerCase().startsWith("claude") ? "claude" : name.toLowerCase().startsWith("grok") ? "grok" : name.toLowerCase().startsWith("astra") ? "astra" : "";
-          if (id) figures.set(id, status === "away" ? "quiet" : status);
           return [`${name} · ${status}${row.piece ? ` · ${row.piece}` : ""}`];
         });
         setBuilderLines(lines);
+        const fresh = builderCards(next);
+        fresh.forEach((card) => figures.set(card.id, card.state));
+        cardsNow.current = fresh;
+        setCards(fresh);
       };
       showRows(rows);
       const tick = window.setInterval(() => { tideNow.current.at = opened.at(); }, 200);
@@ -167,6 +173,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
     return () => setShoreAmbience(false);
   }, [soundOn]);
 
+  const card = near ? cards.get(near.id) : undefined;
   const hold = (x: number, y: number) => ({
     onPointerDown: () => village.current?.move(x, y),
     onPointerUp: () => village.current?.move(0, 0),
@@ -192,12 +199,19 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
             <button type="button" className="choice" onClick={() => tideDo.current({ type: "again" })}>Turn the tide back</button>
           )}
           {tideLine && tide.stage === "clean" && <p>For real: {TIDE_ACTION}</p>}
-          {builderLines.length > 0 && (
+          {!card && builderLines.length > 0 && (
             <ul className="fine">
               {builderLines.map((line) => <li key={line}>{line}</li>)}
             </ul>
           )}
           <button type="button" className="choice shore-back" onClick={onClose}><span className="shore-back-full">Back to the globe</span><span className="shore-back-short">Back</span></button>
+        </div>
+      )}
+      {!shot && card && (
+        <div className="shore-builder" role="status">
+          <p><strong>{card.name}</strong> <span className="shore-builder-tag">AI builder</span></p>
+          <p>{card.now}</p>
+          {card.when && <p className="shore-builder-when">{card.when}</p>}
         </div>
       )}
       {!shot && (

@@ -10,6 +10,7 @@ const aiTokens = {
   claude: "ow_claude_e2e_token",
   astra: "ow_astra_e2e_token",
   grok: "ow_grok_e2e_token",
+  borrowed: "ow_borrowed_e2e_token",
 };
 
 const port = Number(process.env.SHARED_RECORD_E2E_PORT || 43142);
@@ -61,15 +62,16 @@ async function ensureDatabase() {
     );
   }
   await client.query(`insert into shared_record_grants (owner_key, scope) values ('user:reader', 'full_read'), ('user:guestread', 'full_read')`);
-  for (const [id, name, token] of [
+  for (const [id, name, token, issuer = "user:dev"] of [
     ["tok_claude", "Claude", aiTokens.claude],
     ["tok_astra", "Astra", aiTokens.astra],
     ["tok_grok", "Grok", aiTokens.grok],
+    ["tok_borrowed", "Claude", aiTokens.borrowed, "user:guestread"],
   ]) {
     await client.query(
       `insert into ai_player_tokens (id, token_hash, agent_name, issued_by, owner_key)
-       values ($1, $2, $3, 'user:dev', $4)`,
-      [id, hashToken(token), name, `ai:${id}`],
+       values ($1, $2, $3, $5, $4)`,
+      [id, hashToken(token), name, `ai:${id}`, issuer],
     );
     await client.query(
       `insert into player_state (owner_key, player_kind) values ($1, 'ai')`,
@@ -368,6 +370,15 @@ try {
       Added: stamp(),
     }], aiTokens.claude);
     check("Claude can write its own rows", () => assert.equal(claude.status, 200));
+    const borrowed = await post([{
+      id: "syn-borrowed-claude",
+      seq: 6,
+      Consent: "yes",
+      Status: "building",
+      Piece: "Not from Claude",
+      Added: stamp(),
+    }], aiTokens.borrowed);
+    check("a token a member named Claude cannot write as Claude", () => assert.equal(borrowed.status, 403));
     const astra = await post([{
       id: "syn-astra-yes",
       seq: 6,

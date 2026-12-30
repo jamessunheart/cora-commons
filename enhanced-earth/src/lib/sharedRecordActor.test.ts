@@ -64,6 +64,10 @@ test("a human session cannot write as Claude, Astra or Grok", () => {
   assert.equal(actorMayWrite({ ...builder, displayName: "Claude" }), false);
   assert.equal(actorMayWrite({ ...builder, displayName: "Astra" }), false);
   assert.equal(actorMayWrite({ ...builder, displayName: "Grok" }), false);
+  for (const displayName of ["The Legend of Grok, the Wayfinder", "ChatGPT (Astra)", "ChatGPT", "Cla\u200bude", "\uff23laude"]) {
+    assert.equal(actorMayWrite({ ...builder, displayName }), false, displayName);
+  }
+  for (const displayName of ["Claudette", "Claude Monet"]) assert.equal(actorMayWrite({ ...builder, displayName }), true, displayName);
   assert.equal(clientSpoofsActor({ By: "Claude", name: "Claude" }, builder), true);
   const claude = {
     ...builder,
