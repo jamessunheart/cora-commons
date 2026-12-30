@@ -10,6 +10,9 @@ import { drawBuilders } from "@/one/builders.js";
 import { mountTide } from "@/one/tideCarry.js";
 import { PRIVATE_ASSET_ROUTE } from "@/lib/sceneAssets";
 import { builderCards, labelAt } from "@/lib/builderCard";
+import { conversation, startRounds } from "@/one/talk.js";
+import { ago, BUILDERS } from "@/one/builders.js";
+import { seatEvents, type VillageEvent } from "@/lib/villageTalk";
 
 // The Koh Phangan village, drawn from the ONE scene file every version loads (public/one/village.scene.json).
 // It takes the same props as HostShore, so either can be used. Nothing about the layout or look belongs in this file.
@@ -24,12 +27,13 @@ type Village = {
   close(): void;
   stats(): { missing: string[]; fps?: number; shadows?: boolean; light?: boolean };
   at(): { x: number; z: number };
-  village: { group: unknown; height(x: number, z: number): number; update(t: number): void };
+  village: { group: unknown; height(x: number, z: number): number; update(t: number): void; data: { places: { id: string; x: number; z: number }[] } };
 };
 type Box = { left: number; right: number; top: number; bottom: number };
 type RecordRow = { name?: string; status?: string; piece?: string; time?: string; seat?: string | null };
 
 const SIGN = "koh-phangan/welcome-gate/sign";
+const FIRE = "koh-phangan/welcome-circle";
 
 export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavailable }: {
   joyMoments?: unknown; parcels?: unknown; builders?: unknown; structures?: unknown; builds?: unknown;
@@ -39,6 +43,10 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
 }) {
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
+  const bubble = useRef<HTMLDivElement>(null);
+  const speaking = useRef<string | null>(null);
+  const rounds = useRef<{ tick: () => void; begin: () => void; talking: () => boolean } | null>(null);
+  const [line, setLine] = useState<{ name: string; when: string; text: string } | null>(null);
   const village = useRef<Village | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [near, setNear] = useState<Place | null>(null);
@@ -100,20 +108,41 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
       THREE, GLTFLoader, host: el, base: "/one/",
       privateAssets: PRIVATE_ASSET_ROUTE,
       debug,
-      onNear: (place: Place | null) => { if (!gone) setNear(place); },
+      onNear: (place: Place | null) => {
+        if (gone) return;
+        setNear(place);
+        if (place?.id === FIRE && !rounds.current?.talking()) rounds.current?.begin(); // walk to the fire and they come and talk
+      },
       onLabels: (list: Spot[], rect: (id: string) => Box | null) => {
         const box = labels.current;
         if (!box) return;
         const sign = rect(SIGN); // names never cover the carved sign
         const wide = el.clientWidth;
         const tall = el.clientHeight;
+        // The bubble sits over whoever is speaking and stays inside the screen. Out of sight or far away, it waits.
+        const said = bubble.current;
+        const from = said && speaking.current ? list.find((spot) => spot.id === speaking.current) : undefined;
+        let hide: [number, number, number, number] | null = null;
+        if (said) {
+          const seen = Boolean(from?.seen && from.d < 34);
+          said.style.visibility = seen ? "visible" : "hidden";
+          if (from && seen) {
+            const w = said.offsetWidth, h = said.offsetHeight;
+            const left = Math.max(12, Math.min(wide - w - 12, from.sx * wide - w / 2));
+            const top = Math.max(wide <= 700 ? 100 : 12, Math.min(tall - h - 150, from.sy * tall - h - 12));
+            said.style.transform = `translate(${left}px, ${top}px)`;
+            hide = [left, top, left + w, top + h];
+          }
+        }
         list.forEach((spot, index) => {
           const node = (box.children[index] ?? box.appendChild(Object.assign(document.createElement("div"), { className: "shore-label" }))) as HTMLDivElement;
           const text = cardsNow.current.has(spot.id) ? labelAt(cardsNow.current.get(spot.id)!, spot.d) : spot.name;
           if (node.textContent !== text) { node.textContent = text; node.dataset.half = String(node.offsetWidth / 2 / wide); }
           const half = Number(node.dataset.half);
           const over = Boolean(sign && spot.sx + half > sign.left && spot.sx - half < sign.right && spot.sy > sign.top && spot.sy - 26 / tall < sign.bottom);
-          const show = spot.seen && !over && spot.id !== "koh-phangan/welcome-gate" && spot.d > 7 && spot.d < 48;
+          const x = spot.sx * wide, y = spot.sy * tall;
+          const under = Boolean(hide && (spot.id === speaking.current || (x + half * wide > hide[0] && x - half * wide < hide[2] && y > hide[1] && y - 26 < hide[3])));
+          const show = spot.seen && !over && !under && spot.id !== "koh-phangan/welcome-gate" && spot.d > 7 && spot.d < 48;
           node.style.opacity = show ? String(Math.min(1, (50 - spot.d) / 12)) : "0";
           node.style.transform = `translate(${spot.sx * wide}px, ${spot.sy * tall}px) translate(-50%, -100%)`;
         });
@@ -126,12 +155,36 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
       const rows = await loadRecord();
       if (gone) return;
       const figures = drawBuilders({ THREE, village: opened.village, person });
+      let seats: VillageEvent[] = [], work: VillageEvent[] = [];
+      const loadWork = async () => {
+        try {
+          const response = await fetch("/api/builders-live", { cache: "no-store" });
+          if (response.ok) work = ((await response.json()) as { village?: VillageEvent[] }).village ?? [];
+        } catch {
+          // GitHub is out of reach. The village stays quiet about pull requests.
+        }
+      };
+      const fire = opened.village.data.places.find((place) => place.id === FIRE);
+      if (!shot && fire) {
+        void loadWork();
+        rounds.current = startRounds({
+          figures, fire,
+          lines: () => conversation([...work, ...seats], Date.now()),
+          onLine: (next: { by: string; at: number; text: string } | null) => {
+            const who = next && BUILDERS.find((builder) => builder.id === next.by);
+            speaking.current = who ? who.place : null;
+            setLine(who && next ? { name: who.name, when: ago(next.at, Date.now()), text: next.text } : null);
+          },
+        });
+      }
       const showRows = (next: RecordRow[]) => {
+        seats = seatEvents(next);
         const lines = next.flatMap((row) => {
           const name = String(row.name || "").trim();
           if (!name) return [];
           const status = row.status === "building" || row.status === "paused" ? row.status : "away";
-          return [`${name} · ${status}${row.piece ? ` · ${row.piece}` : ""}`];
+          // Only an owner-approved seat is one of the three AI builders. A lookalike name reads as a member.
+          return [`${name} · ${row.seat ? "AI" : "member"} · ${status}${row.piece ? ` · ${row.piece}` : ""}`];
         });
         setBuilderLines(lines);
         const fresh = builderCards(next);
@@ -140,7 +193,8 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
         setCards(fresh);
       };
       showRows(rows);
-      const tick = window.setInterval(() => { tideNow.current.at = opened.at(); }, 200);
+      const tick = window.setInterval(() => { tideNow.current.at = opened.at(); rounds.current?.tick(); }, 200);
+      const reread = window.setInterval(() => { if (!shot) void loadWork(); }, 300000);
       const refresh = window.setInterval(() => {
         void loadRecord().then((next) => { if (!gone) showRows(next); });
       }, 30000);
@@ -156,7 +210,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
       if (shot) opened.shot(shot === "phone" ? "arrival_phone" : "arrival");
       setState("ready");
       const close = opened.close.bind(opened);
-      opened.close = () => { window.clearInterval(tick); window.clearInterval(refresh); stopTide(); close(); };
+      opened.close = () => { window.clearInterval(tick); window.clearInterval(refresh); window.clearInterval(reread); rounds.current = null; stopTide(); close(); };
     }).catch(() => { if (gone) return; if (unavailable.current) unavailable.current(); else setState("failed"); });
     return () => {
       gone = true;
@@ -185,6 +239,12 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
     <section className="shore" aria-label="Koh Phangan shore" data-shore-ready={state === "ready" ? "1" : "0"} data-shared-scene="1">
       <div ref={host} className="shore-canvas" style={{ touchAction: "none" }} />
       <div ref={labels} className="shore-labels" aria-hidden="true" />
+      {!shot && line && (
+        <div ref={bubble} className="shore-say" style={{ visibility: "hidden" }}>
+          <p className="shore-say-who">{line.name} · AI · written {line.when}</p>
+          <p>{line.text}</p>
+        </div>
+      )}
       {!shot && (
         <div className="shore-hud">
           <p className="eyebrow">{near ? near.name : "Koh Phangan shore"}</p>
@@ -204,7 +264,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
               {builderLines.map((line) => <li key={line}>{line}</li>)}
             </ul>
           )}
-          <button type="button" className="choice shore-back" onClick={onClose}><span className="shore-back-full">Back to the globe</span><span className="shore-back-short">Back</span></button>
+          <button type="button" className="choice shore-back" onClick={onClose}><span className="shore-back-full">Back to the globe</span><span className="shore-back-short">Globe</span></button>
         </div>
       )}
       {!shot && card && (
