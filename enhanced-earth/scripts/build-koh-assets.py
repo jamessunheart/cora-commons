@@ -2,6 +2,7 @@
 
 import math
 import os
+import sys
 
 import bpy
 from mathutils import Vector
@@ -142,6 +143,7 @@ def export(name):
         export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=6,
         export_yup=True,
+        export_vertex_color="ACTIVE",
     )
     tris = 0
     for obj in bpy.context.scene.objects:
@@ -152,57 +154,135 @@ def export(name):
     return tris
 
 
+class Shape:
+    """One mesh with a colour on every corner, so a whole piece needs one material and one draw call."""
+
+    def __init__(self):
+        self.verts, self.faces, self.colors = [], [], []
+
+    def add(self, points, faces, color):
+        """color is one hex number for the lot, or one per point."""
+        base = len(self.verts)
+        self.verts += [tuple(point) for point in points]
+        tints = color if isinstance(color, list) else [color] * len(points)
+        for face in faces:
+            self.faces.append([base + i for i in face])
+            self.colors += [linear(tints[i]) for i in face]
+
+    def tube(self, points, radii, sides, color, caps=True):
+        """A bent, tapering pole through points. color may be a list, one per ring."""
+        rings, faces, tints = [], [], []
+        for i, (point, radius) in enumerate(zip(points, radii)):
+            along = Vector(points[min(i + 1, len(points) - 1)]) - Vector(points[max(i - 1, 0)])
+            along.normalize()
+            side = along.cross(Vector((0, 1, 0)) if abs(along.y) < 0.9 else Vector((1, 0, 0))).normalized()
+            up = side.cross(along)
+            for k in range(sides):
+                a = k * math.tau / sides
+                rings.append(Vector(point) + (side * math.cos(a) + up * math.sin(a)) * radius)
+                tints.append(color[i] if isinstance(color, list) else color)
+        for i in range(len(points) - 1):
+            for k in range(sides):
+                n = (k + 1) % sides
+                faces.append((i * sides + k, i * sides + n, (i + 1) * sides + n, (i + 1) * sides + k))
+        if caps:
+            faces.append(tuple(reversed(range(sides))))
+            faces.append(tuple(range((len(points) - 1) * sides, len(points) * sides)))
+        self.add(rings, faces, tints)
+
+    def box(self, low, high, color):
+        x0, y0, z0 = low
+        x1, y1, z1 = high
+        self.add(
+            [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)],
+            [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)],
+            color,
+        )
+
+    def prism(self, outline, y0, y1, color):
+        """A flat outline in x and z, given thickness along y."""
+        n = len(outline)
+        self.add(
+            [(x, y0, z) for x, z in outline] + [(x, y1, z) for x, z in outline],
+            [tuple(range(n)), tuple(reversed(range(n, 2 * n)))] + [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)],
+            color,
+        )
+
+    def build(self, name, mat, smooth=False):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(self.verts, [], self.faces)
+        mesh.update()
+        layer = mesh.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
+        for i, color in enumerate(self.colors):
+            layer.data[i].color = color
+        mesh.color_attributes.active_color = layer
+        for polygon in mesh.polygons:
+            polygon.use_smooth = smooth
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(obj)
+        return link(obj, mat)
+
+
+def linear(color):
+    parts = [((color >> shift) & 255) / 255 for shift in (16, 8, 0)]
+    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts) + (1.0,)
+
+
+def mix(a, b, t):
+    return sum(round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s for s in (16, 8, 0))
+
+
 def palm():
-    trunk = material("trunk", PALETTE["trunk"])
-    band = material("trunk_band", (0.33, 0.20, 0.11, 1))
-    frond_mat = material("palm", PALETTE["palm"])
-    dark = material("palm_dark", PALETTE["palm_dark"])
-    for i in range(8):
-        t = i / 7
-        bend = math.sin(t * 1.25) * 0.42
-        z = 0.16 + i * 0.34
-        radius = 0.15 - t * 0.045
-        piece = cylinder("trunk", (bend, 0.02 * i, z), radius, 0.38, trunk if i % 2 == 0 else band, 7)
-        piece.rotation_euler = (math.radians(4), math.radians(-11 + i * 2.4), math.radians(i * 3))
-    crown_x = math.sin(1.25) * 0.42
-    crown_z = 2.82
-    for i in range(9):
-        angle = i * math.tau / 9 + 0.18
-        outward = (math.cos(angle), math.sin(angle))
-        side = (-math.sin(angle), math.cos(angle))
-        reach = 0.08
-        lift = 0.12
-        for seg, (length, width, droop) in enumerate((
-            (0.52, 0.55, 18),
-            (0.58, 0.62, 34),
-            (0.54, 0.5, 50),
-            (0.4, 0.32, 64),
-        )):
-            pitch = math.radians(droop)
-            frond = leaf(
-                "frond",
-                (crown_x + outward[0] * reach, outward[1] * reach, crown_z + lift),
-                length,
-                width,
-                (0.0, pitch, angle),
-                frond_mat if (i + seg) % 2 == 0 else dark,
-            )
-            for sign in (-1, 1):
-                leaflet = leaf(
-                    "leaflet",
-                    (
-                        crown_x + outward[0] * (reach + length * 0.38) + side[0] * sign * 0.02,
-                        outward[1] * (reach + length * 0.38) + side[1] * sign * 0.02,
-                        crown_z + lift - 0.02,
-                    ),
-                    length * 0.42,
-                    width * 0.28,
-                    (math.radians(sign * 28), pitch + math.radians(8), angle + sign * 0.55),
-                    dark if sign < 0 else frond_mat,
-                )
-            reach += math.cos(pitch) * length * 0.78
-            lift -= math.sin(pitch) * length * 0.72
-    join_selected("palm")
+    """A leaning coconut palm. The trunk leans towards +x."""
+    white = (1, 1, 1, 1)
+    trunk, crown = Shape(), Shape()
+    height, lean = 3.9, 1.15
+    points, radii, tints = [], [], []
+    for i in range(11):
+        t = i / 10
+        points.append((lean * t ** 1.7, 0.10 * math.sin(t * 3.0), height * t - 0.05))
+        radii.append(0.10 + 0.11 * (1 - t) ** 2.2 + (0.014 if i % 2 else 0))
+        tints.append(0xD2A672 if i % 2 else 0x94683F)
+    trunk.tube(points, radii, 7, tints, caps=False)
+    top = Vector(points[-1])
+    for i in range(3):
+        a = i * math.tau / 3 + 0.5
+        c = top + Vector((math.cos(a) * 0.15, math.sin(a) * 0.15, -0.13))
+        r = 0.12
+        tips = [c + Vector(v) * r for v in ((1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
+        trunk.add(tips, [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4), (1, 0, 5), (2, 1, 5), (3, 2, 5), (0, 3, 5)], 0x8A7A36)
+    # Two rows of fronds: the lower ones hang, the upper ones reach up.
+    fronds = [(i * math.tau / 8, 1.95, 0.42, 2.05) for i in range(8)]
+    fronds += [(i * math.tau / 5 + 0.35, 1.6, 0.98, 1.75) for i in range(5)]
+    steps = 8
+    for n, (angle, length, rise, curl) in enumerate(fronds):
+        angle += 0.16 * math.sin(n * 2.4)
+        out = Vector((math.cos(angle), math.sin(angle), 0))
+        side = Vector((-math.sin(angle), math.cos(angle), 0))
+        rib, at = [], top + Vector((0, 0, 0.02))
+        for k in range(steps + 1):
+            rib.append(at.copy())
+            pitch = rise - curl * (k / steps) ** 0.9
+            at = at + (out * math.cos(pitch) + Vector((0, 0, math.sin(pitch)))) * (length / steps)
+        young = 0xA6CC55 if n >= 8 else 0x62AE55
+        for sign in (-1, 1):
+            for k in range(steps):
+                t = (k + 0.5) / steps
+                width = 0.40 * math.sin(math.pi * min(1, 0.16 + t * 0.80)) ** 0.8
+                ahead = (rib[k + 1] - rib[k]).normalized()
+                tip = rib[k + 1] + side * sign * width + ahead * 0.13 - Vector((0, 0, width * 0.52))
+                heel = rib[k] + side * sign * width * 0.74 + ahead * 0.10 - Vector((0, 0, width * 0.34))
+                shade = mix(young, 0xE0C654, max(0, t - 0.45) * 0.9)
+                deep = mix(shade, 0x2C6B3C, 0.5)
+                face = [(0, 1, 2, 3)] if sign > 0 else [(3, 2, 1, 0)]
+                crown.add([rib[k], heel, tip, rib[k + 1]], face, [deep, shade, mix(shade, 0xE0C860, 0.25), deep])
+    trunk.build("trunk", material("trunk", white), smooth=True)
+    leaves = material("palm", white)
+    # A little light through the leaves, because people arrive facing the low sun.
+    bsdf = leaves.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Emission Color"].default_value = (0.040, 0.075, 0.018, 1)
+    bsdf.inputs["Emission Strength"].default_value = 1.0
+    crown.build("crown", leaves)
 
 
 def bamboo_hut():
@@ -304,13 +384,78 @@ def path_stone():
 
 
 def welcome_arch():
-    wood = material("wood", PALETTE["wood"])
-    leaf = material("palm", PALETTE["palm"])
-    cube("left", (-0.9, 0, 1.1), (0.16, 0.16, 2.2), wood)
-    cube("right", (0.9, 0, 1.1), (0.16, 0.16, 2.2), wood)
-    cube("beam", (0, 0, 2.25), (2.0, 0.16, 0.16), wood)
-    cone("leaf", (0, 0, 2.5), 0.35, 0.4, leaf, 5)
-    join_selected("welcome-arch")
+    """The welcome gate: a tall thatched roof between two small ones. You walk through it along y."""
+    white = (1, 1, 1, 1)
+    gate, glow = Shape(), Shape()
+    wood, dark, pale = 0xC98A50, 0x946038, 0xDDA466
+    straw, straw_dark, ridge = 0xE6BF7C, 0xB98C52, 0xF4EAD2
+
+    def roof(cx, eave, peak, half, depth, layers, finial):
+        # Steep near the ridge and flatter at the eave, like a Thai roof.
+        def line(t):
+            return half * t, peak - (peak - eave) * (1 - max(0, 1 - t) ** 1.55)
+
+        for sign in (-1, 1):
+            for n in range(layers):
+                x0, z0 = line(n / layers)
+                x1, z1 = line((n + 1) / layers + 0.05)
+                lift = 0.05 * (layers - n)
+                reach = depth + 0.03 * n
+                a, b = cx + sign * x0, cx + sign * x1
+                top = [(a, -reach, z0 + lift), (a, reach, z0 + lift), (b, reach, z1 + lift - 0.03), (b, -reach, z1 + lift - 0.03)]
+                under = [(x, y, z - 0.09) for x, y, z in top]
+                faces = [(0, 1, 2, 3), (7, 6, 5, 4), (3, 2, 6, 7)]  # the carved boards hide both ends
+                if sign > 0:
+                    faces = [tuple(reversed(face)) for face in faces]
+                gate.add(top + under, faces, [straw_dark, straw_dark, straw, straw] * 2)
+                # A ragged straw edge.
+                teeth = 5 if n == layers - 1 else 0
+                for k in range(teeth):
+                    y0 = -reach + 2 * reach * k / teeth
+                    y1 = -reach + 2 * reach * (k + 1) / teeth
+                    z = z1 + lift - 0.10
+                    gate.add([(b, y0, z), (b, y1, z), (b + sign * 0.03, (y0 + y1) / 2, z - 0.13)], [(0, 1, 2), (2, 1, 0)], straw_dark)
+        gate.box((cx - 0.05, -depth - 0.02, peak + 0.10), (cx + 0.05, depth + 0.02, peak + 0.21), ridge)
+        # Carved boards on both gable ends, rising to a point and curling up at the eave.
+        for y in (-depth - 0.07, depth + 0.03):
+            for sign in (-1, 1):
+                mx, mz = line(0.5)
+                ex, ez = line(1.0)
+                shape = [(0, peak + finial), (0.05, peak + 0.16), (mx + 0.05, mz + 0.18), (ex + 0.16, ez + 0.24), (ex + 0.04, ez - 0.02), (mx - 0.04, mz + 0.02), (0, peak - 0.10)]
+                outline = [(cx + sign * x, z) for x, z in shape]
+                gate.prism(outline if sign > 0 else outline[::-1], y, y + 0.04, wood)
+
+    for x in (-0.86, 0.86):
+        for y in (-0.34, 0.34):
+            gate.tube([(x, y, -0.05), (x, y, 2.34)], [0.085, 0.07], 6, [dark, wood], caps=False)
+        gate.box((x - 0.05, -0.44, 2.28), (x + 0.05, 0.44, 2.40), dark)
+    for y in (-0.34, 0.34):
+        gate.box((-1.12, y - 0.05, 2.20), (1.12, y + 0.05, 2.32), pale)
+    for sign in (-1, 1):
+        for y in (-0.26, 0.26):
+            gate.tube([(sign * 1.56, y, -0.05), (sign * 1.56, y, 1.66)], [0.06, 0.05], 5, [dark, wood], caps=False)
+        low, high = sorted((sign * 0.92, sign * 1.54))
+        gate.box((low, -0.02, 0.36), (high, 0.02, 0.92), wood)
+        gate.box((low, -0.05, 0.92), (high, 0.05, 0.99), pale)
+    roof(0, 2.36, 3.45, 1.16, 0.56, 3, 0.62)
+    for sign in (-1, 1):
+        roof(sign * 1.40, 1.68, 2.22, 0.46, 0.44, 2, 0.34)
+
+    # Cloth flags and two paper lanterns, hung on both sides of the walkway.
+    cloths = [0x5E8FB0, 0x4F8A5B, 0xB0524E, 0xD2B04C, 0x5E8FB0, 0xB0524E]
+    for i, cloth in enumerate(cloths):
+        x = -0.65 + i * 0.26
+        sag = 0.11 * (1 - (x / 0.8) ** 2)
+        z = 2.18 - sag
+        points = [(x - 0.09, -0.40, z), (x + 0.09, -0.40, z), (x + 0.075, -0.41, z - 0.24), (x - 0.08, -0.41, z - 0.20)]
+        gate.add(points, [(0, 3, 2, 1), (0, 1, 2, 3)], cloth)
+    for x in (-1.06, 1.06):
+        y = -0.52
+        gate.box((x - 0.012, y - 0.012, 1.98), (x + 0.012, y + 0.012, 2.26), dark)
+        gate.box((x - 0.02, y, 2.22), (x + 0.02, -0.34, 2.26), dark)
+        glow.tube([(x, y, 1.62), (x, y, 1.72), (x, y, 1.90), (x, y, 2.00)], [0.07, 0.13, 0.13, 0.07], 7, 0xFFC36B)
+    gate.build("gate", material("gate", white))
+    glow.build("lamps", material("lantern", (1.0, 0.36, 0.08, 1), emit=1.0))
 
 
 def fern():
@@ -364,7 +509,11 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     bpy.context.scene.cursor.location = Vector((0, 0, 0))
     report = []
+    # Name pieces after "--" to rebuild only those, for example: -- palm welcome-arch
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for name, builder in BUILDERS:
+        if only and name not in only:
+            continue
         clear()
         builder()
         report.append((name, export(name)))

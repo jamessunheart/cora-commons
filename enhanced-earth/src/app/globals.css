@@ -149,6 +149,27 @@ button, input, select { font: inherit; color: inherit; }
   pointer-events: none;
 }
 
+.shore-tree,
+.shore-tree-open {
+  position: absolute;
+  z-index: 3;
+  left: 12px;
+  bottom: 16px;
+}
+
+.shore-tree {
+  width: min(400px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(8, 7, 12, 0.84);
+}
+
+.shore .shore-tree-open { background: rgba(8, 7, 12, 0.78); }
+.shore:has(.shore-tree) .shore-hud { display: none; }
+
+.shore-tree p { margin: 0 0 6px; }
+.shore-tree-row { display: flex; gap: 8px; }
+
 .shore-shot-caption {
   position: absolute;
   z-index: 2;
@@ -204,8 +225,23 @@ button, input, select { font: inherit; color: inherit; }
   right: 12px;
   bottom: 16px;
   display: grid;
-  grid-template-columns: repeat(2, 72px);
+  grid-template-columns: repeat(3, 66px);
   gap: 8px;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Ahead on top, then left, back, right: laid out the way they move you. */
+.shore-pad button:nth-child(1) { grid-area: 1 / 2; }
+.shore-pad button:nth-child(2) { grid-area: 2 / 1; }
+.shore-pad button:nth-child(3) { grid-area: 2 / 3; }
+.shore-pad button:nth-child(4) { grid-area: 2 / 2; }
+
+.shore-tide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
 }
 
 .shore-pad button {

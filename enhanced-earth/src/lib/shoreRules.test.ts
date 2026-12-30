@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import test from "node:test";
-import { SHORE_ASSETS, SHORE_BUDGET, SHORE_CAMERAS, onBeach, shoreLandmarks } from "./shoreRules.ts";
+import { litPathLine } from "./litPath.ts";
+import { ARRIVAL_PALMS, GATE_YAW, SHORE_ASSETS, SHORE_BUDGET, SHORE_CAMERAS, onBeach, shoreLandmarks, toShore } from "./shoreRules.ts";
 
 test("the shore kit has the reusable Koh Phangan assets", () => {
   const files = readdirSync("public/koh").filter((name) => name.endsWith(".glb"));
@@ -78,4 +79,32 @@ test("the shore stays lazy and the fixed cameras are wired", () => {
   assert.equal(readFileSync("src/components/GlobeCanvas.tsx", "utf8").includes("/textures/earth_day.webp"), true);
   assert.equal(statSync("public/textures/earth_day.webp").size < 80000, true);
   assert.equal(statSync("public/textures/globe_poster.webp").size < 30000, true);
+});
+
+test("every shore piece keeps to the triangle budget", () => {
+  for (const name of SHORE_ASSETS) {
+    const raw = readFileSync(`public/koh/${name}.glb`);
+    const gltf = JSON.parse(raw.subarray(20, 20 + raw.readUInt32LE(12)).toString("utf8"));
+    let triangles = 0;
+    for (const mesh of gltf.meshes) for (const part of mesh.primitives) triangles += gltf.accessors[part.indices].count / 3;
+    assert.equal(triangles > 0 && triangles <= SHORE_BUDGET.maxAssetTriangles, true, `${name}: ${triangles}`);
+  }
+});
+
+test("the arrival palms stand on the beach and off the lit path, the fire, and the gate", () => {
+  const land = shoreLandmarks();
+  const line = litPathLine().map((point) => toShore(point.lat, point.lng));
+  for (const palm of ARRIVAL_PALMS) {
+    assert.equal(onBeach(palm.x, palm.z), true);
+    for (const stone of line) assert.equal(Math.hypot(stone.x - palm.x, stone.z - palm.z) > 2, true);
+    for (const spot of [land.fire, land.welcome]) assert.equal(Math.hypot(spot.x - palm.x, spot.z - palm.z) > 3, true);
+  }
+});
+
+test("the welcome gate faces people coming from the fire", () => {
+  const land = shoreLandmarks();
+  const dx = land.fire.x - land.welcome.x;
+  const dz = land.fire.z - land.welcome.z;
+  const facing = Math.abs(Math.sin(GATE_YAW) * dx + Math.cos(GATE_YAW) * dz) / Math.hypot(dx, dz);
+  assert.equal(facing > 0.5, true);
 });

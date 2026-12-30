@@ -32,6 +32,15 @@ export const SHORE_CAMERAS = {
   phone: { width: 390, height: 844, fov: 82, position: [-18.4, 1.6, 4.6], target: [-6.8, 0.68, -1.8] },
 } as const;
 
+/** The welcome gate faces people as they arrive from the fire. Turn is around the vertical axis, in radians. */
+export const GATE_YAW = -0.85;
+
+/** Palms that frame the first view on a phone. The trunk leans towards +x before the turn. They stand off the lit path. */
+export const ARRIVAL_PALMS = [
+  { x: -8.6, z: -5.6, yaw: 1.25 },
+  { x: -11.0, z: 3.7, yaw: 1.9 },
+] as const;
+
 export function toShore(lat: number, lng: number) {
   const east = (lng - LIT_PATH_CENTER.lng) * 111320 * Math.cos((LIT_PATH_CENTER.lat * Math.PI) / 180);
   const north = (lat - LIT_PATH_CENTER.lat) * 110540;
@@ -41,6 +50,8 @@ export function toShore(lat: number, lng: number) {
 export function shoreLandmarks() {
   return {
     welcome: { x: 0, z: 3.2 },
+    gateYaw: GATE_YAW,
+    arrivalPalms: ARRIVAL_PALMS,
     fire: toShore(CLAUDE_FIRE.lat, CLAUDE_FIRE.lng),
     table: toShore(SHARED_TABLE.lat, SHARED_TABLE.lng),
     path: grokPathParts().map((part) => ({ ...part, ...toShore(part.lat, part.lng) })),

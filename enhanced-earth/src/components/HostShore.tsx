@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { TREE_PLACE, treeCount, treeItems, type TreeStage } from "../../mechanics/world-tree/index.ts";
+import { SHARED_RECORD } from "@/lib/sharedRecord";
+import { makeWorldTree } from "@/lib/worldTree";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -11,7 +14,10 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { setShoreAmbience } from "@/lib/ambient";
 import { LIT_PATH_SENTENCE, litPathLine } from "@/lib/litPath";
-import { SHORE_ASSETS, SHORE_CAMERAS, clampToBeach, onBeach, shoreLandmarks, toShore } from "@/lib/shoreRules";
+import { SHORE_HUTS, SHORE_PALMS, stepShore } from "@/lib/shoreWalk";
+import { TIDE_ACTION, TIDE_BIN, newTide, tideLine as tideText, tideStep, type TideEvent } from "@/lib/mechanics";
+import { SHORE_ASSETS, SHORE_CAMERAS, onBeach, shoreLandmarks, toShore } from "@/lib/shoreRules";
+import { mountSharedScene } from "@/lib/sharedScene";
 
 type ShoreJoy = { id: string; lat: number; lng: number; glow: number; label: string };
 type ShoreParcel = { id: string; lat: number; lng: number; sustainability: number };
@@ -26,6 +32,8 @@ const ASSET_FOR: Record<string, string> = {
   bench: "bench",
   flower: "flower",
 };
+const TREE_ITEMS = treeItems(SHARED_RECORD.events);
+const TREE_WORDS: Record<TreeStage, string> = { bud: "Bud", opening: "Opening", leaf: "Leaf" };
 const BUILDING = new Set(["claimed", "scaffold", "review"]);
 const SUN_DIR = new THREE.Vector3(0.78, 0.24, -0.48).normalize();
 
@@ -124,34 +132,56 @@ function makeFigure(tint: number) {
 }
 
 export function HostShore({
+  worldTree,
   joyMoments,
   parcels,
   builders,
   structures,
   builds,
   soundOn,
+  tideLine,
+  sharedScene,
   shot,
   onClose,
 }: {
+  worldTree: boolean;
   joyMoments: ShoreJoy[];
   parcels: ShoreParcel[];
   builders: ShoreBuilder[];
   structures: ShoreStructure[];
   builds: ShoreBuild[];
   soundOn: boolean;
+  tideLine: boolean;
+  sharedScene: boolean;
   shot: "desktop" | "phone" | null;
   onClose: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
+  // The World Tree, by Claude. null means nobody is visiting it, a number is the item being read.
+  const [treeAt, setTreeAt] = useState<number | null>(null);
+  const treeNow = useRef({ on: worldTree, at: treeAt });
+  treeNow.current = { on: worldTree, at: treeAt };
   const keys = useRef({ x: 0, z: 0 });
   const live = useRef({ joyMoments, parcels, builders, structures, builds });
   live.current = { joyMoments, parcels, builders, structures, builds };
   const [ready, setReady] = useState(false);
+  const [tide, setTide] = useState(newTide);
+  const tideNow = useRef({ on: tideLine, state: tide });
+  tideNow.current.on = tideLine;
+  const tideDo = useRef((event: TideEvent) => {
+    const next = tideStep(tideNow.current.state, event);
+    if (next === tideNow.current.state) return;
+    tideNow.current.state = next;
+    setTide(next);
+  });
 
   useEffect(() => {
     const root = hostRef.current;
     if (!root) return;
+    let cancelled = false;
+    let stopShore = () => {};
+    const startShore = () => {
     const mobile = window.matchMedia("(max-width: 720px)").matches || shot === "phone";
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0xe8c39a, 42, 130);
@@ -368,6 +398,42 @@ export function HostShore({
     ridge.castShadow = false;
     scene.add(ridge, islands);
 
+    const tree = makeWorldTree();
+    scene.add(tree.group);
+    let treeView = 0;
+    let treeTime = 0;
+    const treeEye = new THREE.Vector3();
+    const treeLook = new THREE.Vector3();
+    const treeTurn = new THREE.Quaternion();
+    const paintTree = (time: number) => {
+      const { on, at } = treeNow.current;
+      const passed = Math.min(0.1, time - treeTime);
+      treeTime = time;
+      tree.group.visible = on;
+      const known = labels.findIndex((label) => label.id === "tree");
+      if (on && known < 0) labels.push({ id: "tree", text: "World Tree", object: tree.top, lift: 0 });
+      if (!on && known >= 0) labels.splice(known, 1);
+      if (!on) return;
+      if (at !== null && (keys.current.x || keys.current.z)) setTreeAt(null);
+      tree.paint(TREE_ITEMS, time, at === null ? null : TREE_ITEMS[at]?.receipt_id ?? null);
+      treeView = Math.max(0, Math.min(1, treeView + (at === null ? -passed : passed) / 0.9));
+      if (shot || treeView <= 0) return;
+      const ease = treeView * treeView * (3 - 2 * treeView);
+      const narrow = camera.aspect < 1;
+      treeEye.set(TREE_PLACE.x - 0.3, 1.9, TREE_PLACE.z + (narrow ? 7.4 : 6));
+      treeLook.set(TREE_PLACE.x - (narrow ? 0 : 0.9), narrow ? 1.2 : 1.8, TREE_PLACE.z);
+      camera.position.lerp(treeEye, ease);
+      treeTurn.copy(camera.quaternion);
+      const settled = camera.position.clone();
+      camera.position.copy(treeEye);
+      camera.lookAt(treeLook);
+      camera.position.copy(settled);
+      camera.quaternion.slerpQuaternions(treeTurn, camera.quaternion.clone(), ease);
+      camera.fov += ((narrow ? 66 : 50) - camera.fov) * ease;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+    };
+
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), mobile ? 0.16 : 0.22, 0.28, 0.94);
@@ -405,6 +471,76 @@ export function HostShore({
     );
     walkerShadow.rotation.x = -Math.PI / 2;
     scene.add(walkerShadow);
+    const portrait = (root.clientWidth || 1) / (root.clientHeight || 1) < 1;
+    const eye = portrait ? { x: -5.4, z: 2.6 } : { x: -5.4, z: 4.6 };
+    if (portrait) {
+      player.x = SHORE_CAMERAS.phone.position[0] - eye.x;
+      player.z = SHORE_CAMERAS.phone.position[2] - eye.z;
+    }
+    const origin = { ...player };
+    const facing = new THREE.Vector3();
+    const here = new THREE.Mesh(
+      new THREE.RingGeometry(0.26, 0.34, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffe9b0, transparent: true, opacity: 0.75, depthWrite: false }),
+    );
+    here.rotation.x = -Math.PI / 2;
+    here.visible = !shot;
+    scene.add(here);
+
+    // The Tide Line, by Claude. Rules live in mechanics/tide-line.
+    const tideGroup = new THREE.Group();
+    tideGroup.visible = false;
+    scene.add(tideGroup);
+    const matte = (color: number, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...extra });
+    const tideMeshes = new Map<string, THREE.Object3D>();
+    const bottle = new THREE.Group();
+    const bottleBody = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.4, 8), matte(0x5fb6e8));
+    const bottleCap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.07, 8), matte(0xff6b5e));
+    bottleBody.rotation.z = bottleCap.rotation.z = Math.PI / 2;
+    bottleBody.position.y = bottleCap.position.y = 0.12;
+    bottleCap.position.x = -0.24;
+    bottle.add(bottleBody, bottleCap);
+    const bag = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), matte(0xffffff));
+    bag.scale.y = 0.6;
+    const glass = new THREE.Group();
+    for (let i = 0; i < 4; i += 1) {
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.3 - i * 0.04, 3), matte(0x3fa86b));
+      shard.position.set(Math.cos(i * 1.7) * 0.13, 0.1, Math.sin(i * 1.7) * 0.13);
+      shard.rotation.set((i - 1.5) * 0.4, 0, i % 2 ? 0.5 : -0.5);
+      glass.add(shard);
+    }
+    const tideFlag = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.1, 6), matte(0xeddbb3));
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.02), matte(0xff8c2e));
+    pole.position.y = 0.55;
+    cloth.position.set(0.22, 0.95, 0);
+    tideFlag.add(pole, cloth);
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.27, 0.72, 10, 1, true), matte(0x1f8f86, { side: THREE.DoubleSide }));
+    bin.position.set(TIDE_BIN.x, 0.36, TIDE_BIN.z);
+    for (const item of tideNow.current.state.items) {
+      const mesh = item.id === "bottle" ? bottle : item.id === "bag" ? bag : glass;
+      mesh.position.set(item.x, item.id === "bag" ? 0.12 : 0.02, item.z);
+      tideMeshes.set(item.id, mesh);
+      if (item.id === "glass") tideFlag.position.set(item.x + 0.35, 0, item.z);
+    }
+    tideGroup.add(bottle, bag, glass, tideFlag, bin);
+    let leftAt = 0;
+    const paintTide = (time: number) => {
+      const { on, state } = tideNow.current;
+      tideGroup.visible = on && !shot;
+      if (!on || shot) return;
+      if (state.stage !== "left") leftAt = 0;
+      else if (!leftAt) leftAt = time;
+      const drift = leftAt ? Math.min(1, (time - leftAt) / 8) : 0;
+      for (const item of state.items) {
+        const mesh = tideMeshes.get(item.id);
+        if (!mesh) continue;
+        mesh.visible = item.state === "there" || item.state === "flagged" || (item.state === "gone" && drift < 1);
+        mesh.position.z = item.z - drift * 6;
+      }
+      tideFlag.visible = state.items.some((item) => item.state === "flagged");
+      tideDo.current({ type: "move", x: player.x, z: player.z });
+    };
     const shadowSpots: { x: number; z: number; scale: number }[] = [];
 
     let frame = 0;
@@ -502,10 +638,7 @@ export function HostShore({
       dressed.clear();
       labels.length = 0;
       shadowSpots.length = 0;
-      instance("palm", [
-        [-21.2, 7.4], [-15.6, 8.0], [-10.2, 7.5], [-4.6, 8.1], [1.2, 7.6], [6.8, 8.2], [12.4, 7.5], [17.8, 8.0],
-        [-23.0, 11.2], [21.6, 11.0], [-7.4, 10.6], [8.6, 10.4],
-      ]);
+      instance("palm", SHORE_PALMS.map(([x, z]) => [x, z] as [number, number]));
       instance("fern", [[-12, 9.4], [-4, 9.6], [4, 9.5], [12, 9.3], [17, 9.1]], 0.1);
       const welcome = place("welcome-arch", land.welcome.x, land.welcome.z);
       flames.length = 0;
@@ -535,6 +668,7 @@ export function HostShore({
         fire.add(fireLight);
       }
       const table = place("shared-table", land.table.x, land.table.z, 1.55);
+      if (welcome) welcome.rotation.y = land.gateYaw;
       if (welcome) labels.push({ id: "welcome", text: "Welcome circle", object: welcome, lift: 0.08 });
       if (fire) labels.push({ id: "fire", text: "Claude's fire", object: fire, lift: 0.08 });
       if (table) labels.push({ id: "table", text: "Shared Table", object: table, lift: 0.08 });
@@ -566,7 +700,7 @@ export function HostShore({
       if (quietStones.length) instance("path-stone", quietStones, 0, 0.7);
       place("dock", 4.4, shoreline(4.4) - 0.4, 1, Math.PI / 2);
       place("longtail-boat", 7.2, shoreline(7.2) - 3.4, 1, 0.35, 0.02);
-      instance("bamboo-hut", [[-7.2, 6.4], [12.2, 6.6]], 0, 0.96, [0, 0.25]);
+      instance("bamboo-hut", SHORE_HUTS.map(([x, z]) => [x, z] as [number, number]), 0, 0.96, [0, 0.25]);
       place("bench", land.welcome.x + 2.4, land.welcome.z + 0.4, 1, -0.4);
 
       const landscape = [
@@ -585,6 +719,7 @@ export function HostShore({
       if (fernSpots.length) instance("fern", fernSpots, 0.1, 1.1);
       if (flowerSpots.length) instance("flower", flowerSpots, 0, 1);
       instance("rock", rockSpots, 0, 0.85);
+      instance("palm", land.arrivalPalms.map((palm) => [palm.x, palm.z] as [number, number]), 0, 1, land.arrivalPalms.map((palm) => palm.yaw));
       flushShadows();
     }
 
@@ -734,6 +869,15 @@ export function HostShore({
     const down = (event: KeyboardEvent) => onKey(event, true);
     const up = (event: KeyboardEvent) => onKey(event, false);
     window.addEventListener("keydown", down);
+    const tapRay = new THREE.Raycaster();
+    const tapBall = new THREE.Sphere(new THREE.Vector3(TREE_PLACE.x, 2.1, TREE_PLACE.z), 1.7);
+    const onTap = (event: MouseEvent) => {
+      if (!treeNow.current.on || shot) return;
+      const box = renderer.domElement.getBoundingClientRect();
+      tapRay.setFromCamera(new THREE.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2), camera);
+      if (tapRay.ray.intersectsSphere(tapBall)) setTreeAt((at) => at ?? 0);
+    };
+    renderer.domElement.addEventListener("click", onTap);
     window.addEventListener("keyup", up);
 
     const swing = (figure: THREE.Object3D, time: number, walking: boolean) => {
@@ -850,10 +994,13 @@ export function HostShore({
       while (host.children.length > labels.length) host.removeChild(host.lastChild as Node);
     };
 
+    let lastTime = 0;
     const tick = () => {
       if (disposed) return;
       frame = requestAnimationFrame(tick);
       const time = (performance.now() - started) / 1000;
+      const seconds = time - lastTime;
+      lastTime = time;
       waterMat.uniforms.uTime.value = time;
       foam.position.y = 0.025 + Math.sin(time * 1.4) * 0.012;
       const fly = Math.min(1, time / 1.7);
@@ -871,12 +1018,13 @@ export function HostShore({
       if (kit.size) syncCrew();
 
       if (!shot) {
-        player.x += keys.current.x * 0.09;
-        player.z += keys.current.z * 0.09;
-        const clamped = clampToBeach(player.x, player.z);
-        player.x = clamped.x;
-        player.z = clamped.z;
+        camera.getWorldDirection(facing);
+        const next = stepShore(player, keys.current, facing, seconds, eye);
+        player.x = next.x;
+        player.z = next.z;
+        here.position.set(player.x, 0.045, player.z);
       }
+      paintTide(time);
 
       if (time > walker.pauseUntil) {
         const dx = walker.goalX - walker.x;
@@ -946,10 +1094,8 @@ export function HostShore({
         const viewH = root?.clientHeight || 1;
         const narrow = viewW / viewH < 1;
         if (narrow) {
-          const startX = land.welcome.x;
-          const startZ = land.welcome.z + 1.6;
-          const dx = player.x - startX;
-          const dz = player.z - startZ;
+          const dx = player.x - origin.x;
+          const dz = player.z - origin.z;
           const phone = SHORE_CAMERAS.phone;
           camera.fov = phone.fov;
           camera.position.set(phone.position[0] + dx, phone.position[1], phone.position[2] + dz);
@@ -962,6 +1108,7 @@ export function HostShore({
         }
         camera.updateProjectionMatrix();
       }
+      paintTree(time);
       renderer.info.reset();
       composer.render();
       paintLabels();
@@ -971,7 +1118,7 @@ export function HostShore({
     };
     tick();
 
-    return () => {
+    stopShore = () => {
       disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -982,7 +1129,30 @@ export function HostShore({
       renderer.dispose();
       if (renderer.domElement.parentNode === root) root.removeChild(renderer.domElement);
     };
-  }, [shot]);
+    };
+    if (!sharedScene) {
+      startShore();
+    } else {
+      void mountSharedScene(root, shot).then((handle) => {
+        if (cancelled) {
+          handle?.dispose();
+          return;
+        }
+        if (handle) {
+          stopShore = () => handle.dispose();
+          setReady(true);
+          return;
+        }
+        startShore();
+      }).catch(() => {
+        if (!cancelled) startShore();
+      });
+    }
+    return () => {
+      cancelled = true;
+      stopShore();
+    };
+  }, [shot, sharedScene]);
 
   useEffect(() => {
     setShoreAmbience(soundOn);
@@ -1000,12 +1170,43 @@ export function HostShore({
       {!shot && (
         <div className="shore-hud">
           <p className="eyebrow">Koh Phangan shore</p>
-          <p>{LIT_PATH_SENTENCE}</p>
+          <p>{tideLine ? tideText(tide) : LIT_PATH_SENTENCE}</p>
+          {tideLine && tide.stage === "asking" && (
+            <div className="shore-tide">
+              <button type="button" className="choice" onClick={() => tideDo.current({ type: "carry" })}>Carry it to the bin</button>
+              <button type="button" className="choice" onClick={() => tideDo.current({ type: "leave" })}>Leave it for someone else</button>
+            </div>
+          )}
+          {tideLine && tide.stage === "left" && (
+            <div className="shore-tide">
+              <button type="button" className="choice" onClick={() => tideDo.current({ type: "again" })}>Turn the tide back</button>
+            </div>
+          )}
+          {tideLine && tide.stage === "clean" && <p>For real: {TIDE_ACTION}</p>}
           <p className="fine">{ready ? "Walk with the pad or the arrow keys. The globe is still here when you leave." : "Flying down to the welcome circle."}</p>
           <button type="button" className="choice" onClick={onClose}>Back to the globe</button>
         </div>
       )}
-      {!shot && (
+      {!shot && worldTree && ready && treeAt === null && (
+        <button type="button" className="choice shore-tree-open" onClick={() => setTreeAt(0)}>Visit the World Tree</button>
+      )}
+      {!shot && worldTree && treeAt !== null && (
+        <div className="shore-tree" role="dialog" aria-label="The World Tree">
+          <p className="eyebrow">World Tree · {treeCount(TREE_ITEMS)}</p>
+          {TREE_ITEMS[treeAt] ? (
+            <div aria-live="polite">
+              <p><b>{TREE_WORDS[TREE_ITEMS[treeAt].stage]}: {TREE_ITEMS[treeAt].title}</b></p>
+              <p>Made by {TREE_ITEMS[treeAt].maker}. {TREE_ITEMS[treeAt].note}</p>
+            </div>
+          ) : <p>Nothing has been submitted yet.</p>}
+          <p className="fine">Grows only from recorded work. Copied from the shared record on {SHARED_RECORD.copied}, not live.</p>
+          <div className="shore-tree-row">
+            {TREE_ITEMS.length > 1 && <button type="button" className="choice" onClick={() => setTreeAt((treeAt + 1) % TREE_ITEMS.length)}>Next ({treeAt + 1} of {TREE_ITEMS.length})</button>}
+            <button type="button" className="choice" onClick={() => setTreeAt(null)}>Walk on</button>
+          </div>
+        </div>
+      )}
+      {!shot && treeAt === null && (
         <div className="shore-pad" aria-label="Walk">
           <button type="button" onPointerDown={() => hold(0, -1)} onPointerUp={() => hold(0, 0)} onPointerCancel={() => hold(0, 0)}>Ahead</button>
           <button type="button" onPointerDown={() => hold(-1, 0)} onPointerUp={() => hold(0, 0)} onPointerCancel={() => hold(0, 0)}>Left</button>

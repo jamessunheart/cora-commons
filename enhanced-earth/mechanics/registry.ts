@@ -1,3 +1,5 @@
+import { mechanic as sharedScene } from "./shared-scene/index.ts";
+import { mechanic as worldTree } from "./world-tree/index.ts";
 import { mechanic as breathGate } from "./breath-gate/index.ts";
 import { mechanic as builderRibbon } from "./builder-ribbon/index.ts";
 import { mechanic as clarityMap } from "./clarity-map/index.ts";
@@ -10,6 +12,7 @@ import { mechanic as openFirst } from "./open-first/index.ts";
 import { mechanic as recoveryCharge } from "./recovery-charge/index.ts";
 import { mechanic as songOfDay } from "./song-of-day/index.ts";
 import { mechanic as sparkLedger } from "./spark-ledger/index.ts";
+import { mechanic as tideLine } from "./tide-line/index.ts";
 import { registerMechanic, type RegisteredMechanic } from "./plugin.ts";
 
 const REGISTERED = [
@@ -17,6 +20,8 @@ const REGISTERED = [
   builderRibbon,
   lanesWorkbooks,
   guildHandoff,
+  worldTree,
+  sharedScene,
   clarityMap,
   songOfDay,
   dormancy,
@@ -25,6 +30,7 @@ const REGISTERED = [
   openFirst,
   lucidCrossing,
   sparkLedger,
+  tideLine,
 ].map((mechanic) => registerMechanic(mechanic));
 
 export const MECHANICS: readonly RegisteredMechanic[] = REGISTERED;

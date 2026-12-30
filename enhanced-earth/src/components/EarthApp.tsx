@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { sharedSceneOn } from "../../mechanics/shared-scene/index.ts";
+import { worldTreeOn } from "../../mechanics/world-tree/index.ts";
 import type { GlobeLayer } from "@/components/GlobeCanvas";
 import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById } from "@/lib/game";
 import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoints, workYield } from "@/lib/simulation";
-import { builderRibbonOn, hallGlowOn } from "@/lib/mechanics";
+import { builderRibbonOn, hallGlowOn, tideLineOn } from "@/lib/mechanics";
 import { LIT_PATH_CENTER, LIT_PATH_SENTENCE } from "@/lib/litPath";
 import { HOST_KINDS } from "@/lib/hostRules";
 import { PARCEL_BUILD_POINTS, PARCEL_SHARE_POINTS } from "@/lib/parcelRules";
@@ -71,6 +73,8 @@ export function EarthApp() {
   const [showLitPath, setShowLitPath] = useState(false);
   const [shoreOpen, setShoreOpen] = useState(false);
   const [shoreShot, setShoreShot] = useState<"desktop" | "phone" | null>(null);
+  const [previewShore, setPreviewShore] = useState(false);
+  const [sharedScenePreview, setSharedScenePreview] = useState(false);
   const [buildersLive, setBuildersLive] = useState<BuildersLiveView | null>(null);
   const [realQuests, setRealQuests] = useState<RealQuestView | null>(null);
   const [builderTab, setBuilderTab] = useState<"talk" | "log" | "memory">("talk");
@@ -192,7 +196,9 @@ export function EarthApp() {
       setShoreOpen(true);
       setShoreShot(shot === "phone" || shot === "desktop" ? shot : null);
       setPathSkipped(true);
+      setPreviewShore(true);
     }
+    if (params.get("shared-scene") === "1") setSharedScenePreview(true);
     const local = readAgreement();
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const claim = (hash.get("claim") ?? params.get("claim") ?? "").trim();
@@ -684,6 +690,8 @@ export function EarthApp() {
       {showLitPath && <LitPathView onClose={() => setShowLitPath(false)} />}
       {shoreOpen && (
         <HostShore
+          worldTree={worldTreeOn(world?.builders?.flags ?? {}) || previewShore}
+          sharedScene={sharedSceneOn(world?.builders?.flags ?? {}) || sharedScenePreview}
           joyMoments={(world?.joyMoments ?? []).map((moment) => ({
             id: moment.id,
             lat: moment.lat,
@@ -714,6 +722,7 @@ export function EarthApp() {
           }))}
           builds={world?.wayfinder.builds ?? []}
           soundOn={soundOn}
+          tideLine={tideLineOn(world?.builders?.flags ?? {})}
           shot={shoreShot}
           onClose={() => {
             setShoreOpen(false);
