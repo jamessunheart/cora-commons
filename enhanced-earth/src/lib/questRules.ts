@@ -34,6 +34,10 @@ export function isPublicIssueUrl(url: string, number: number): boolean {
   return url === questIssueUrl(number);
 }
 
+export function publicQuestPlace(place: string): string {
+  return place.replace(/^Example host\s*·\s*/i, "").trim() || place;
+}
+
 export function placeForQuest(
   number: number,
   title: string,

@@ -35,6 +35,8 @@ const CLAIM_TABLES: { table: string; column: string }[] = [
   { table: "legend_principle_invites", column: "owner_key" },
   { table: "legend_resonance", column: "owner_key" },
   { table: "legend_spreads", column: "inviter_key" },
+  { table: "build_invites", column: "inviter_key" },
+  { table: "build_invite_joins", column: "joiner_key" },
   { table: "legacy_covenants", column: "owner_key" },
   { table: "legend_asks", column: "owner_key" },
   { table: "legend_decision_scopes", column: "owner_key" },
