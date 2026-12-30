@@ -27,7 +27,7 @@ type Village = {
   village: { group: unknown; height(x: number, z: number): number; update(t: number): void };
 };
 type Box = { left: number; right: number; top: number; bottom: number };
-type RecordRow = { name?: string; status?: string; piece?: string; time?: string };
+type RecordRow = { name?: string; status?: string; piece?: string; time?: string; seat?: string | null };
 
 const SIGN = "koh-phangan/welcome-gate/sign";
 

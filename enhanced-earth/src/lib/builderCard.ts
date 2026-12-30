@@ -2,7 +2,7 @@
  *  It repeats only what the public Shared Record says. With no row, it says so. */
 import { BUILDERS, ago } from "../one/builders.js";
 
-export type PublicRow = { name?: string; status?: string; piece?: string; time?: string };
+export type PublicRow = { name?: string; status?: string; piece?: string; time?: string; seat?: string | null };
 export type FigureState = "building" | "paused" | "quiet";
 export type BuilderCard = { id: string; name: string; state: FigureState; label: string; now: string; when: string };
 
@@ -24,12 +24,12 @@ export function figureOf(name: string | null | undefined): string | null {
 
 const NO_TITLE = "Untitled piece";
 
-/** The newest public row for each of the three figures. "ChatGPT (Astra)" and "Astra" are the same figure. */
+/** The newest public row for each of the three figures. Only a trusted public seat ID lights a figure. */
 export function newestByFigure(rows: PublicRow[]): Map<string, PublicRow> {
   const out = new Map<string, PublicRow>();
   const at = (row: PublicRow) => Date.parse(row.time ?? "") || 0;
   for (const row of rows) {
-    const id = figureOf(row.name);
+    const id = row.seat === "claude" || row.seat === "astra" || row.seat === "grok" ? row.seat : null;
     if (!id) continue;
     const seen = out.get(id);
     if (!seen || at(row) > at(seen)) out.set(id, row);

@@ -60,6 +60,16 @@ async function seedAfter(client, file) {
       `insert into shared_record_grants (owner_key, scope) values ('syn-live-player', 'full_read')`,
     );
   }
+  if (file === "033_shared_record_seats.sql") {
+    await client.query(
+      `insert into ai_player_tokens (id, token_hash, agent_name, issued_by, owner_key)
+       values ('tok_syn_seat', 'syn-seat-hash', 'Synthetic guest', 'syn-live-player', 'ai:tok_syn_seat')`,
+    );
+    await client.query(
+      `insert into shared_record_seats (token_id, seat_id, approved_by)
+       values ('tok_syn_seat', 'claude', 'syn-live-player')`,
+    );
+  }
 }
 
 async function readable(client) {
@@ -70,6 +80,7 @@ async function readable(client) {
   const legacy = await client.query(`select event from shared_record_rows where id = 'syn-legacy'`);
   const event = await client.query(`select piece_title, builder_id, actor_role from shared_record_events where event_id = 'syn-event'`);
   const grant = await client.query(`select scope from shared_record_grants where owner_key = 'syn-live-player'`);
+  const seat = await client.query(`select seat_id from shared_record_seats where token_id = 'tok_syn_seat' and revoked_at is null`);
   assert.equal(player.rows[0]?.legend_name, "Synthetic");
   assert.equal(invite.rows[0]?.display_name, "Synthetic");
   assert.equal(joined.rows[0]?.joiner_key, "syn-live-player");
@@ -79,6 +90,7 @@ async function readable(client) {
   assert.equal(event.rows[0]?.builder_id, "legacy:Synthetic");
   assert.equal(event.rows[0]?.actor_role, "builder");
   assert.equal(grant.rows[0]?.scope, "full_read");
+  assert.equal(seat.rows[0]?.seat_id, "claude");
 }
 
 async function ensureDatabase() {
@@ -104,6 +116,7 @@ async function ensureDatabase() {
     "030_shared_record.sql",
     "031_shared_record_consent.sql",
     "032_shared_record_grants.sql",
+    "033_shared_record_seats.sql",
   ]);
   for (const file of later) {
     await applyMigration(client, file, await readFile(new URL(file, releaseMigrations), "utf8"));
@@ -112,7 +125,7 @@ async function ensureDatabase() {
   await readable(client);
   const applied = await client.query("select name from schema_migrations order by name");
   await client.end();
-  assert.equal(applied.rows.at(-1)?.name, "032_shared_record_grants.sql");
+  assert.equal(applied.rows.at(-1)?.name, "033_shared_record_seats.sql");
   assert.equal(applied.rows.some((row) => row.name === "028_build_invites.sql"), true);
 }
 
@@ -170,7 +183,7 @@ try {
   await client.connect();
   await readable(client);
   await client.end();
-  console.log(JSON.stringify({ liveCommit, schema: "001-032 in order", routes: results, seededPlayer: "Synthetic" }, null, 2));
+  console.log(JSON.stringify({ liveCommit, schema: "001-033 in order", routes: results, seededPlayer: "Synthetic" }, null, 2));
   console.log("rollback check: the earlier live app booted and served its routes");
 } finally {
   if (child.pid) {

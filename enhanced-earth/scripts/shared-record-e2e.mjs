@@ -78,6 +78,10 @@ async function ensureDatabase() {
       [`ai:${id}`],
     );
   }
+  await client.query(
+    `insert into shared_record_seats (token_id, seat_id, approved_by)
+     values ('tok_claude', 'claude', 'user:dev'), ('tok_astra', 'astra', 'user:dev'), ('tok_grok', 'grok', 'user:dev')`,
+  );
   await client.end();
 }
 
@@ -183,7 +187,8 @@ try {
     check("anonymous public read returns only consented allowlisted fields", () => {
       assert.equal(anonymous.status, 200);
       assert.equal(anonymous.body.rows.length, 1);
-      assert.deepEqual(Object.keys(anonymous.body.rows[0]).sort(), ["name", "piece", "status", "time"]);
+      assert.deepEqual(Object.keys(anonymous.body.rows[0]).sort(), ["name", "piece", "seat", "status", "time"]);
+      assert.equal(anonymous.body.rows[0].seat, null);
       assert.equal(anonymous.body.rows[0].name, "Owner");
       assert.equal(anonymous.body.rows[0].piece, "Welcome gate");
       assert.equal(JSON.stringify(anonymous.body).includes("private owner note"), false);
@@ -425,9 +430,11 @@ try {
       assert.equal(anonymous.body.rows.some((row) => row.name === "Owner"), false);
       assert.equal(anonymous.body.rows.some((row) => row.name === "Nia" && row.piece === "Quiet bench"), true);
       assert.equal(anonymous.body.rows.some((row) => row.name === "Hidden"), false);
-      assert.equal(anonymous.body.rows.some((row) => row.name === "Claude" && row.piece === "Claude piece"), true);
-      assert.equal(anonymous.body.rows.some((row) => row.name === "Astra" && row.piece === "Astra piece"), true);
-      assert.equal(anonymous.body.rows.some((row) => row.name === "Grok" && row.piece === "Grok piece"), true);
+      assert.equal(anonymous.body.rows.some((row) => row.name === "Claude" && row.piece === "Claude piece" && row.seat === "claude"), true);
+      assert.equal(anonymous.body.rows.some((row) => row.name === "Astra" && row.piece === "Astra piece" && row.seat === "astra"), true);
+      assert.equal(anonymous.body.rows.some((row) => row.name === "Grok" && row.piece === "Grok piece" && row.seat === "grok"), true);
+      assert.equal(anonymous.body.rows.some((row) => row.name === "Nia" && row.seat === null), true);
+      assert.equal(JSON.stringify(anonymous.body).includes("tok_"), false);
     });
   });
 

@@ -1,6 +1,6 @@
 /** Consent, public allowlist, freshness, and append-only checks for the Shared Record mirror. */
 
-export const PUBLIC_RECORD_KEYS = ["name", "status", "piece", "time"] as const;
+export const PUBLIC_RECORD_KEYS = ["name", "status", "piece", "time", "seat"] as const;
 export const PUBLIC_STATUSES = ["building", "paused", "away"] as const;
 export const PUBLIC_PIECE_PLACEHOLDER = "Untitled piece";
 export const BUILDING_FRESH_MS = 45 * 60 * 1000;
@@ -14,6 +14,7 @@ export type PublicRecordRow = {
   status: PublicStatus;
   piece: string;
   time: string;
+  seat: "claude" | "astra" | "grok" | null;
 };
 
 export type StoredRecordEvent = {
@@ -132,11 +133,15 @@ export function publicPieceOf(title: string | null | undefined): string {
 }
 
 export function publicViewOf(row: StoredRecordEvent, now = Date.now()): PublicRecordRow {
+  const seat = row.builder_id === "ai:claude" || row.builder_id === "ai:astra" || row.builder_id === "ai:grok"
+    ? row.builder_id.slice(3) as "claude" | "astra" | "grok"
+    : null;
   return {
     name: row.builder_name,
     status: publicStatusAt(row, now),
     piece: publicPieceOf(row.piece_title),
     time: new Date(sourceTimeOf(row.occurred_at, now)).toISOString(),
+    seat,
   };
 }
 

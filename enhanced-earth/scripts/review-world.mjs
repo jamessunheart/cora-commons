@@ -76,7 +76,9 @@ try {
   assert.equal(record.ok, true);
   assert.equal(Array.isArray(recordBody.rows), true);
   for (const row of recordBody.rows) {
-    assert.deepEqual(Object.keys(row).sort(), ["name", "piece", "status", "time"]);
+    assert.deepEqual(Object.keys(row).sort(), ["name", "piece", "seat", "status", "time"]);
+    assert.equal(row.seat === null || row.seat === "claude" || row.seat === "astra" || row.seat === "grok", true);
+    assert.equal(String(row.seat ?? "").includes("tok_"), false);
   }
   const full = await fetch(`${base}/api/shared-record?full=1`);
   assert.equal(full.status === 401 || full.status === 403, true);

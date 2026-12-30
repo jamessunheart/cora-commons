@@ -64,6 +64,8 @@ export async function revokeAiToken(stewardOwner: string, tokenId: string) {
     [tokenId, stewardOwner],
   );
   if (!rows[0]) throw new Error("invalid_choice");
+  const { revokeSharedRecordSeat } = await import("./sharedRecordSeats");
+  await revokeSharedRecordSeat(tokenId);
 }
 
 export async function listAiActions(stewardOwner: string): Promise<{ action: string; detail: string; createdAt: string }[]> {

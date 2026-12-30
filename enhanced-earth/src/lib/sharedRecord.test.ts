@@ -114,6 +114,7 @@ test("anonymous public rows keep only the allowlisted fields", () => {
     status: "building",
     piece: "Stand-in gate",
     time: stamp,
+    seat: null,
   });
   assert.equal(JSON.stringify(rows).includes("secret workshop notes"), false);
   assert.equal(JSON.stringify(rows).includes("example.invalid"), false);

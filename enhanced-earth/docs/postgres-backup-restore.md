@@ -22,7 +22,7 @@ pg_restore --list enhanced-earth-before-publish.dump | head
 
 4. Copy the dump off the publish machine to the agreed backup location. Keep the dump private. It can contain member rows.
 5. Record the live app commit, the dump time, and the dump checksum. The earlier live rollback commit for this release is `362125accdec1b0fc059a02b4b085954b99d5b4d`.
-6. Only after that export exists should a publish apply migrations `028` through `032`.
+6. Only after that export exists should a publish apply migrations `028` through `033`.
 
 ## Restore
 
@@ -44,10 +44,10 @@ pg_restore --no-owner --dbname="$RESTORE_DATABASE_URL" enhanced-earth-before-pub
 
 ## What this release already checked
 
-A local rollback check starts from the earlier live schema, then applies every later migration through `032` in order, seeding synthetic rows after each relevant step. It then boots commit `362125a` against that schema and asks the live routes to answer. That check uses a local database only. It does not read or write the live Postgres database.
+A local rollback check starts from the earlier live schema, then applies every later migration through `033` in order, seeding synthetic rows after each relevant step. It then boots commit `362125a` against that schema and asks the live routes to answer. That check uses a local database only. It does not read or write the live Postgres database.
 
 ## Limits
 
 - A dump is only as current as the moment it was taken. Rows written after the dump are not in that file.
-- Migrations `028` through `032` only add tables or columns. They are not a substitute for the export.
+- Migrations `028` through `033` only add tables or columns. They are not a substitute for the export.
 - This runbook does not move money, publish the app, or restore production by itself.

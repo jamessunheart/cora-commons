@@ -140,14 +140,15 @@ export async function resolveSharedRecordWriter(request: Request): Promise<Share
   }
   const player = await requireAiPlayer(request, "shared-record");
   if (player instanceof Response) return player;
-  const rows = await sql<{ agent_name: string; issued_by: string }>(
-    `select agent_name, issued_by from ai_player_tokens where id = $1`,
+  const rows = await sql<{ agent_name: string }>(
+    `select agent_name from ai_player_tokens where id = $1`,
     [player.tokenId],
   );
-  // Any member can issue an AI token and choose its name, so a name alone proves nothing.
-  // Only a token the world owner issued may speak as Claude, Astra, or Grok.
-  const named = aiBuilderFromName(rows[0]?.agent_name ?? null);
-  const ai = named && (await isWorldOwner(rows[0].issued_by)) ? named : null;
+  // A seat comes only from an owner-approved mapping of this active token ID.
+  // The token's editable name never grants Claude, Astra, or Grok.
+  const { seatForActiveToken } = await import("./sharedRecordSeats");
+  const seat = await seatForActiveToken(player.tokenId);
+  const ai = seat ? aiBuilderFromId(`ai:${seat}`) : null;
   if (!ai) {
     return {
       signedIn: true,
@@ -197,7 +198,7 @@ export function actorMayTouchRow(
   actor: SharedRecordActor,
   row: { builder_id: string; builder_name: string },
 ): boolean {
-  const rowAi = aiBuilderFromId(row.builder_id) ?? aiBuilderFromName(row.builder_name);
+  const rowAi = aiBuilderFromId(row.builder_id);
   if (actor.kind === "ai") return Boolean(rowAi && rowAi.id === actor.builderId);
   if (rowAi) return false;
   if (actorMayRevokeAny(actor)) return true;
