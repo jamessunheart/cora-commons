@@ -35,10 +35,15 @@ test("fixed screenshot cameras and mobile budgets are named", () => {
   assert.equal(SHORE_CAMERAS.phone.width, 390);
   assert.equal(SHORE_CAMERAS.phone.fov > SHORE_CAMERAS.desktop.fov, true);
   assert.equal(SHORE_CAMERAS.phone.fov >= 80, true);
+  assert.equal(SHORE_CAMERAS.phone.fov > 74, true);
   assert.equal(SHORE_CAMERAS.phone.position[1] < SHORE_CAMERAS.desktop.position[1], true);
   assert.equal(SHORE_CAMERAS.phone.position[1] <= 0.34, true);
+  assert.equal(SHORE_CAMERAS.phone.position[1] < 0.44, true);
   assert.equal(SHORE_CAMERAS.phone.position[2] < 1, true);
+  assert.equal(SHORE_CAMERAS.phone.position[2] < 1.4, true);
+  assert.equal(SHORE_CAMERAS.phone.target[1] < 0, true);
   assert.equal(SHORE_CAMERAS.desktop.position[0], -18.8);
+  assert.equal(SHORE_CAMERAS.desktop.position[1], 1.38);
   assert.equal(SHORE_CAMERAS.desktop.fov, 46);
   assert.equal(SHORE_BUDGET.mobileFirstLoadMs, 3000);
   assert.equal(SHORE_BUDGET.maxTextureSize <= 256, true);

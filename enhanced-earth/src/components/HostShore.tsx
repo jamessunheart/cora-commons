@@ -776,13 +776,13 @@ export function HostShore({
         const projected = anchor.clone().project(camera);
         let x = (projected.x * 0.5 + 0.5) * width;
         let y = (-projected.y * 0.5 + 0.5) * height;
-        const half = Math.max(28, label.text.length * 3.4);
         const narrow = width / height < 1;
+        const half = Math.max(narrow ? 34 : 28, label.text.length * (narrow ? 3.9 : 3.4));
         const anchorX = x;
         const anchorY = y;
-        const gapY = narrow ? 15 : 18;
+        const gapY = narrow ? 17 : 18;
         const nudges = narrow
-          ? [[0, 0], [24, 0], [-24, 0], [0, -15], [28, -15], [-28, -15], [0, 15], [36, 0], [-36, 0]]
+          ? [[0, 0], [0, -16], [24, 0], [-24, 0], [24, -16], [-24, -16], [0, -28], [34, -8], [-34, -8], [0, 14]]
           : [[0, 0], [0, -16], [22, 0], [-22, 0], [0, -30], [28, -16], [-28, -16], [0, -44], [36, 0], [-36, 0]];
         let placedOk = false;
         for (const [dx, dy] of nudges) {
@@ -814,7 +814,14 @@ export function HostShore({
             y = figure.y + 156;
           }
         }
-        const drifted = narrow && (Math.abs(x - anchorX) > 40 || Math.abs(y - anchorY) > 22);
+        if (narrow) {
+          for (let step = 0; step < 3; step += 1) {
+            const hit = placed.some((other) => Math.abs(other.x - x) < other.w + half + 4 && Math.abs(other.y - y) < gapY);
+            if (!hit) break;
+            y -= 15;
+          }
+        }
+        const drifted = narrow && (Math.abs(x - anchorX) > 42 || Math.abs(y - anchorY) > 30);
         const stillHit = placed.some((other) => Math.abs(other.x - x) < other.w + half + 4 && Math.abs(other.y - y) < gapY);
         const visible = placedOk && !drifted && !(narrow && stillHit) && fade > 0.08 && projected.z < 1 && y > 12 && y < height - 12;
         if (visible) placed.push({ id: label.id, x, y, w: half });
