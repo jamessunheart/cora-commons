@@ -43,6 +43,60 @@ function startGraph(audio: AudioContext, output: GainNode) {
   air.start();
 }
 
+let shoreNodes: AudioNode[] = [];
+
+export function setShoreAmbience(on: boolean) {
+  if (!context || !master) return;
+  for (const node of shoreNodes) {
+    try {
+      if ("stop" in node && typeof node.stop === "function") node.stop();
+    } catch {
+      // The shore voice may already have stopped.
+    }
+    node.disconnect();
+  }
+  shoreNodes = [];
+  if (!on) return;
+
+  const wave = context.createOscillator();
+  wave.type = "sine";
+  wave.frequency.value = 0.18;
+  const waveGain = context.createGain();
+  waveGain.gain.value = 0.12;
+  const wash = context.createBufferSource();
+  wash.buffer = noiseBuffer(context);
+  wash.loop = true;
+  const washFilter = context.createBiquadFilter();
+  washFilter.type = "lowpass";
+  washFilter.frequency.value = 420;
+  const washGain = context.createGain();
+  washGain.gain.value = 0.22;
+  wave.connect(waveGain).connect(washGain.gain);
+  wash.connect(washFilter).connect(washGain).connect(master);
+  wave.start();
+  wash.start();
+
+  const bird = context.createOscillator();
+  bird.type = "triangle";
+  bird.frequency.value = 1680;
+  const birdGain = context.createGain();
+  birdGain.gain.value = 0;
+  bird.connect(birdGain).connect(master);
+  bird.start();
+  const chirp = () => {
+    if (!context || !shoreNodes.includes(bird)) return;
+    const now = context.currentTime;
+    bird.frequency.setValueAtTime(1500 + Math.random() * 500, now);
+    birdGain.gain.cancelScheduledValues(now);
+    birdGain.gain.setValueAtTime(0, now);
+    birdGain.gain.linearRampToValueAtTime(0.03, now + 0.04);
+    birdGain.gain.linearRampToValueAtTime(0, now + 0.16);
+    window.setTimeout(chirp, 1800 + Math.random() * 2400);
+  };
+  shoreNodes = [wave, wash, bird, waveGain, washGain, birdGain, washFilter];
+  chirp();
+}
+
 export async function setAmbientOn(on: boolean) {
   if (typeof window === "undefined") return;
   if (!on) {

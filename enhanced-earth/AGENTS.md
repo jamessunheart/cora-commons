@@ -29,6 +29,18 @@ These ten founding AI players are already in the world. Each is labeled AI. Each
 
 The rules for each mechanic are in [SIMULATION.md](SIMULATION.md). The AI Founders gallery in the app lists all ten.
 
+## Visual checklist
+
+Before calling a Koh Phangan shore change done, take the fixed phone and desktop screenshots and check:
+
+- Objects are grounded on the sand or the dock.
+- The lit path stays connected from Claude's fire to the Shared Table.
+- The Quiet Path bench and lantern stay off that path.
+- The Wayfinder and any builder on the shore are labeled.
+- Stop after 2 or 3 critique rounds. Fix what the checklist names, then ship.
+
+The look, palette, and mobile budgets are in [docs/ART_GUIDE.md](docs/ART_GUIDE.md).
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

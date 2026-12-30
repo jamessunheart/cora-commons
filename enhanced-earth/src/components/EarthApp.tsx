@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { GlobeCanvas, type GlobeLayer } from "@/components/GlobeCanvas";
 import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById } from "@/lib/game";
 import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoints, workYield } from "@/lib/simulation";
@@ -17,6 +18,8 @@ import { JOY_KINDS } from "@/lib/joyRules";
 import { readAgreement, saveAgreement } from "@/lib/agreement";
 import { cleanBuilderInvite } from "@/lib/firstPathRules";
 import type { WorldSnapshot } from "@/lib/types";
+
+const HostShore = dynamic(() => import("@/components/HostShore").then((mod) => mod.HostShore), { ssr: false });
 
 type RealQuestView = {
   quests: { id: string; number: number; title: string; reward: number; lat: number; lng: number; place: string; url: string; open: boolean; lit: boolean; builderName: string | null }[];
@@ -61,6 +64,8 @@ export function EarthApp() {
   const [showBuilders, setShowBuilders] = useState(false);
   const [showQuests, setShowQuests] = useState(false);
   const [showLitPath, setShowLitPath] = useState(false);
+  const [shoreOpen, setShoreOpen] = useState(false);
+  const [shoreShot, setShoreShot] = useState<"desktop" | "phone" | null>(null);
   const [buildersLive, setBuildersLive] = useState<BuildersLiveView | null>(null);
   const [realQuests, setRealQuests] = useState<RealQuestView | null>(null);
   const [builderTab, setBuilderTab] = useState<"talk" | "log" | "memory">("talk");
@@ -177,6 +182,12 @@ export function EarthApp() {
     if (builder) setBuilderInvite(builder);
     const host = (params.get("host") ?? "").trim().toLowerCase();
     if (host) setHostCode(host);
+    const shot = params.get("shot");
+    if (params.get("shore") === "1") {
+      setShoreOpen(true);
+      setShoreShot(shot === "phone" || shot === "desktop" ? shot : null);
+      setPathSkipped(true);
+    }
     const local = readAgreement();
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const claim = (hash.get("claim") ?? params.get("claim") ?? "").trim();
@@ -577,6 +588,19 @@ export function EarthApp() {
           </button>
           <button
             type="button"
+            className="pill-button"
+            onClick={() => {
+              setLayer("enhanced");
+              setPanelOpen(false);
+              setShowLitPath(false);
+              flyTo(9.7583, 99.9676);
+              window.setTimeout(() => setShoreOpen(true), 700);
+            }}
+          >
+            Walk the shore
+          </button>
+          <button
+            type="button"
             className={showLitPath ? "pill-button active" : "pill-button"}
             onClick={() => {
               setLayer("enhanced");
@@ -634,9 +658,60 @@ export function EarthApp() {
           >
             See the lit path
           </button>
+          <button
+            type="button"
+            className="choice"
+            onClick={() => {
+              setLayer("enhanced");
+              setPanelOpen(false);
+              flyTo(LIT_PATH_CENTER.lat, LIT_PATH_CENTER.lng);
+              window.setTimeout(() => setShoreOpen(true), 700);
+            }}
+          >
+            Walk the shore
+          </button>
         </aside>
       )}
       {showLitPath && <LitPathView onClose={() => setShowLitPath(false)} />}
+      {shoreOpen && (
+        <HostShore
+          joyMoments={(world?.joyMoments ?? []).map((moment) => ({
+            id: moment.id,
+            lat: moment.lat,
+            lng: moment.lng,
+            glow: moment.glow,
+            label: moment.kind,
+          }))}
+          parcels={(world?.parcels ?? []).map((parcel) => ({
+            id: parcel.id,
+            lat: parcel.lat,
+            lng: parcel.lng,
+            sustainability: parcel.sustainability,
+          }))}
+          builders={(buildersLive?.builders ?? []).map((builder) => ({
+            id: builder.id,
+            name: builder.name,
+            lat: builder.lat,
+            lng: builder.lng,
+            stage: builder.stage,
+          }))}
+          structures={(buildersLive?.structures ?? []).map((structure) => ({
+            id: structure.id,
+            builderId: structure.builderId,
+            lat: structure.lat,
+            lng: structure.lng,
+            lit: structure.lit,
+            label: structure.label,
+          }))}
+          builds={world?.wayfinder.builds ?? []}
+          soundOn={soundOn}
+          shot={shoreShot}
+          onClose={() => {
+            setShoreOpen(false);
+            setShoreShot(null);
+          }}
+        />
+      )}
 
       <p className="layer-note">
         {layer === "classic"

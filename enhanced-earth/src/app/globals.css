@@ -124,6 +124,86 @@ button, input, select { font: inherit; color: inherit; }
 .lit-path h2 { margin: 4px 0 8px; font-size: 20px; }
 .lit-path-invite p { margin: 0 0 8px; }
 
+.shore {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: #f0c9a0;
+}
+
+.shore-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.shore-shot-caption {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(8, 7, 12, 0.72);
+  color: #f7f1e6;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.shore-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(8, 7, 12, 0.72);
+  color: #f7f1e6;
+  font-size: 12px;
+  white-space: nowrap;
+  transform: translate(-50%, -120%);
+}
+
+.shore-canvas,
+.shore-canvas canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.shore-hud {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  top: 12px;
+  width: min(340px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(8, 7, 12, 0.78);
+}
+
+.shore-pad {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, 72px);
+  gap: 8px;
+}
+
+.shore-pad button {
+  border: 0;
+  border-radius: 14px;
+  padding: 12px 8px;
+  background: rgba(8, 7, 12, 0.72);
+  color: #f7f1e6;
+}
+
 .globe-label.wayfinder-label {
   z-index: 2;
   border-color: rgba(126, 224, 210, 0.85);

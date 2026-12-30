@@ -8,7 +8,7 @@
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test src/lib/simulation.test.ts src/lib/builders.test.ts src/lib/founders.test.ts src/lib/worldControls.test.ts src/lib/parcelRules.test.ts src/lib/firstPathRules.test.ts src/lib/hostRules.test.ts src/lib/joyRules.test.ts src/lib/guestRules.test.ts src/lib/ownerClaimRules.test.ts src/lib/buildersLiveRules.test.ts src/lib/wayfinderRules.test.ts src/lib/litPath.test.ts src/lib/questRules.test.ts src/lib/reviewRules.test.ts src/lib/reviewFixes.test.ts mechanics/*/mechanic.test.ts mechanics/plugin.test.ts && node scripts/review-world.mjs"
+    "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test src/lib/simulation.test.ts src/lib/builders.test.ts src/lib/founders.test.ts src/lib/worldControls.test.ts src/lib/parcelRules.test.ts src/lib/firstPathRules.test.ts src/lib/hostRules.test.ts src/lib/joyRules.test.ts src/lib/guestRules.test.ts src/lib/ownerClaimRules.test.ts src/lib/buildersLiveRules.test.ts src/lib/wayfinderRules.test.ts src/lib/litPath.test.ts src/lib/shoreRules.test.ts src/lib/questRules.test.ts src/lib/reviewRules.test.ts src/lib/reviewFixes.test.ts mechanics/*/mechanic.test.ts mechanics/plugin.test.ts && node scripts/review-world.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",
