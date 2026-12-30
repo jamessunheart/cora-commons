@@ -777,12 +777,18 @@ export function HostShore({
         let x = (projected.x * 0.5 + 0.5) * width;
         let y = (-projected.y * 0.5 + 0.5) * height;
         const half = Math.max(28, label.text.length * 3.4);
-        const nudges = [[0, 0], [0, -16], [22, 0], [-22, 0], [0, -30], [28, -16], [-28, -16], [0, -44], [36, 0], [-36, 0]];
+        const narrow = width / height < 1;
+        const anchorX = x;
+        const anchorY = y;
+        const gapY = narrow ? 15 : 18;
+        const nudges = narrow
+          ? [[0, 0], [24, 0], [-24, 0], [0, -15], [28, -15], [-28, -15], [0, 15], [36, 0], [-36, 0]]
+          : [[0, 0], [0, -16], [22, 0], [-22, 0], [0, -30], [28, -16], [-28, -16], [0, -44], [36, 0], [-36, 0]];
         let placedOk = false;
         for (const [dx, dy] of nudges) {
           const tx = x + dx;
           const ty = y + dy;
-          const hit = placed.some((other) => Math.abs(other.x - tx) < other.w + half + 4 && Math.abs(other.y - ty) < 18);
+          const hit = placed.some((other) => Math.abs(other.x - tx) < other.w + half + 4 && Math.abs(other.y - ty) < gapY);
           if (!hit) {
             x = tx;
             y = ty;
@@ -795,18 +801,22 @@ export function HostShore({
         const maxX = width - half - 8;
         if (x < minX || x > maxX) {
           x = Math.max(minX, Math.min(maxX, x));
-          y -= 18;
+          if (!narrow) y -= 18;
         }
-        for (let step = 0; step < 4; step += 1) {
-          const hit = placed.some((other) => Math.abs(other.x - x) < other.w + half + 4 && Math.abs(other.y - y) < 18);
-          if (!hit) break;
-          y -= 16;
+        if (!narrow) {
+          for (let step = 0; step < 4; step += 1) {
+            const hit = placed.some((other) => Math.abs(other.x - x) < other.w + half + 4 && Math.abs(other.y - y) < 18);
+            if (!hit) break;
+            y -= 16;
+          }
+          const figure = placed.find((other) => other.id === "wayfinder");
+          if (figure && label.id === "table" && Math.abs(figure.x - x) < figure.w + half && y > figure.y && y < figure.y + 150) {
+            y = figure.y + 156;
+          }
         }
-        const figure = placed.find((other) => other.id === "wayfinder");
-        if (figure && label.id === "table" && Math.abs(figure.x - x) < figure.w + half && y > figure.y && y < figure.y + 150) {
-          y = figure.y + 156;
-        }
-        const visible = placedOk && fade > 0.08 && projected.z < 1 && y > 12 && y < height - 12;
+        const drifted = narrow && (Math.abs(x - anchorX) > 40 || Math.abs(y - anchorY) > 22);
+        const stillHit = placed.some((other) => Math.abs(other.x - x) < other.w + half + 4 && Math.abs(other.y - y) < gapY);
+        const visible = placedOk && !drifted && !(narrow && stillHit) && fade > 0.08 && projected.z < 1 && y > 12 && y < height - 12;
         if (visible) placed.push({ id: label.id, x, y, w: half });
         node.style.transform = `translate(${x}px, ${y}px) translate(-50%, calc(-100% - 3px))`;
         node.style.opacity = visible ? String(fade) : "0";
@@ -899,10 +909,24 @@ export function HostShore({
         camera.lookAt(preset.target[0], preset.target[1], preset.target[2]);
         camera.updateProjectionMatrix();
       } else {
-        const height = mobile ? 2.4 - ease * 1.35 : 3.2 - ease * 1.85;
-        camera.fov = mobile ? 72 : 46;
-        camera.position.set(player.x - 5.4, height, player.z + 4.6);
-        camera.lookAt(player.x + 9.2, 0.85, player.z - 2.6);
+        const viewW = root?.clientWidth || 1;
+        const viewH = root?.clientHeight || 1;
+        const narrow = viewW / viewH < 1;
+        if (narrow) {
+          const startX = land.welcome.x;
+          const startZ = land.welcome.z + 1.6;
+          const dx = player.x - startX;
+          const dz = player.z - startZ;
+          const phone = SHORE_CAMERAS.phone;
+          camera.fov = phone.fov;
+          camera.position.set(phone.position[0] + dx, phone.position[1], phone.position[2] + dz);
+          camera.lookAt(phone.target[0] + dx, phone.target[1], phone.target[2] + dz);
+        } else {
+          const height = mobile ? 2.4 - ease * 1.35 : 3.2 - ease * 1.85;
+          camera.fov = mobile ? 72 : 46;
+          camera.position.set(player.x - 5.4, height, player.z + 4.6);
+          camera.lookAt(player.x + 9.2, 0.85, player.z - 2.6);
+        }
         camera.updateProjectionMatrix();
       }
       renderer.info.reset();
