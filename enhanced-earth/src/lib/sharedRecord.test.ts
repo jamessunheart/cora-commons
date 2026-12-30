@@ -21,6 +21,21 @@ import {
   writeSharedRecord,
 } from "./sharedRecordMirror.ts";
 import { sql } from "./db.ts";
+import type { SharedRecordActor } from "./sharedRecordActor.ts";
+
+function actor(partial: Partial<SharedRecordActor> & Pick<SharedRecordActor, "builderId" | "displayName" | "role">): SharedRecordActor {
+  return {
+    signedIn: true,
+    ownerKey: partial.builderId,
+    membershipLevel: partial.role === "builder" || partial.role === "full_read" ? "builder" : partial.role,
+    hasFullReadGrant: partial.role === "full_read",
+    ...partial,
+  };
+}
+
+const lumenActor = actor({ builderId: "lumen", displayName: "Lumen", role: "builder" });
+const hiddenActor = actor({ builderId: "hidden", displayName: "Hidden", role: "builder" });
+const niaActor = actor({ builderId: "nia", displayName: "Nia", role: "builder" });
 
 const now = Date.parse("2026-12-30T09:00:00.000Z");
 const stamp = "2026-12-30T08:50:00.000Z";
@@ -221,6 +236,19 @@ test("duplicate and replay writes are rejected", () => {
     time: stamp,
   }, now);
   assert.throws(() => assertAppendOnly([replay], [{ seq: 4, event_id: "syn-dup" }]), (error: unknown) => {
+    return error instanceof SharedRecordWriteError && error.code === "order";
+  });
+  const replayedSeq = parseIncomingEvent({
+    id: "syn-replay-seq",
+    seq: 4,
+    builderId: "lumen",
+    Consent: "yes",
+    name: "Lumen",
+    status: "away",
+    Piece: "Quiet bench",
+    time: stamp,
+  }, now);
+  assert.throws(() => assertAppendOnly([replayedSeq], [{ seq: 4, event_id: "syn-dup" }]), (error: unknown) => {
     return error instanceof SharedRecordWriteError && error.code === "replay";
   });
 });
@@ -234,9 +262,7 @@ test("synthetic consented rows append, stay private when asked, and hide after r
     {
       id: `${id}-yes`,
       seq: base + 1,
-      "Builder ID": "lumen",
       Consent: "__YES__",
-      By: "Lumen",
       Status: "building",
       Piece: "Stand-in stall",
       Added: fresh,
@@ -244,17 +270,17 @@ test("synthetic consented rows append, stay private when asked, and hide after r
       Event: "private builder note",
       url: "https://example.invalid/secret",
     },
+  ], lumenActor);
+  await writeSharedRecord([
     {
       id: `${id}-no`,
       seq: base + 2,
-      "Builder ID": "hidden",
       Consent: "__NO__",
-      By: "Hidden",
       Status: "building",
       Piece: "Should stay hidden",
       Added: fresh,
     },
-  ]);
+  ], hiddenActor);
   const publicRows = await readPublicSharedRecord();
   const lumen = publicRows.find((row) => row.name === "Lumen" && row.piece === "Stand-in stall");
   assert.ok(lumen);
@@ -274,32 +300,28 @@ test("synthetic consented rows append, stay private when asked, and hide after r
       status: "paused",
       Piece: "Stand-in stall",
       time: fresh,
-    }]),
+    }], lumenActor),
     (error: unknown) => error instanceof SharedRecordWriteError && error.code === "duplicate",
   );
   await assert.rejects(
     () => writeSharedRecord([{
       id: `${id}-stolen`,
       seq: base + 3,
-      "Builder ID": "nia",
-      By: "Lumen",
       Consent: "revoked",
       Piece: "Stand-in stall",
       Added: fresh,
       Revokes: `${id}-yes`,
-    }]),
+    }], niaActor),
     (error: unknown) => error instanceof SharedRecordWriteError && error.code === "revoke",
   );
   await writeSharedRecord([{
     id: `${id}-revoke`,
     seq: base + 3,
-    "Builder ID": "lumen",
-    By: "Lumen",
     Consent: "revoked",
     Piece: "Stand-in stall",
     Added: fresh,
     Revokes: `${id}-yes`,
-  }]);
+  }], lumenActor);
   const after = await readPublicSharedRecord();
   assert.equal(after.some((row) => row.name === "Lumen" && row.piece === "Stand-in stall"), false);
   const storedYes = await sql<{ event: string }>(
@@ -326,21 +348,17 @@ test("overlapping batch writes cannot both append the same next seq", async () =
   const first = writeSharedRecord([{
     id: `syn-race-a-${next}`,
     seq: next,
-    builderId: "lumen",
     Consent: "yes",
-    name: "Lumen",
     Piece: "Race A",
     time: fresh,
-  }]);
+  }], lumenActor);
   const second = writeSharedRecord([{
     id: `syn-race-b-${next}`,
     seq: next,
-    builderId: "nia",
     Consent: "yes",
-    name: "Nia",
     Piece: "Race B",
     time: fresh,
-  }]);
+  }], niaActor);
   const results = await Promise.allSettled([first, second]);
   const fulfilled = results.filter((result) => result.status === "fulfilled");
   const rejected = results.filter((result) => result.status === "rejected");

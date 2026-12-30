@@ -226,8 +226,11 @@ export function assertAppendOnly(
     if (ids.has(row.eventId) || seenIds.has(row.eventId)) {
       throw new SharedRecordWriteError("duplicate", "That Shared Record event id is already stored.");
     }
-    if (seqs.has(row.seq) || seenSeqs.has(row.seq) || row.seq <= last) {
-      throw new SharedRecordWriteError(row.seq <= last ? "replay" : "order", "Shared Record writes must append a new ordered event.");
+    if (seqs.has(row.seq) || seenSeqs.has(row.seq)) {
+      throw new SharedRecordWriteError("replay", "That Shared Record seq is already stored.");
+    }
+    if (row.seq <= last) {
+      throw new SharedRecordWriteError("order", "Shared Record writes must append a new ordered event.");
     }
     seenIds.add(row.eventId);
     seenSeqs.add(row.seq);

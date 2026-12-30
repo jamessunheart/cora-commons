@@ -11,6 +11,12 @@ import {
   type PublicRecordRow,
   type StoredRecordEvent,
 } from "./sharedRecordRules";
+import {
+  actorMayWrite,
+  bindRowToActor,
+  clientSpoofsActor,
+  type SharedRecordActor,
+} from "./sharedRecordActor";
 
 export type { PublicRecordRow, StoredRecordEvent };
 export { SharedRecordWriteError };
@@ -72,13 +78,7 @@ export async function readFullSharedRecord(): Promise<StoredRecordEvent[]> {
   return visibleEvents(await readEvents());
 }
 
-export async function hasSharedRecordGrant(owner: string): Promise<boolean> {
-  const rows = await sql<{ owner_key: string }>(
-    `select owner_key from shared_record_grants where owner_key = $1 and scope = 'full_read'`,
-    [owner],
-  );
-  return rows.length > 0;
-}
+export { hasSharedRecordGrant } from "./sharedRecordActor";
 
 export function sharedRecordTokenOk(header: string | null): boolean {
   const expected = process.env.SHARED_RECORD_TOKEN?.trim() ?? "";
@@ -89,9 +89,15 @@ export function sharedRecordTokenOk(header: string | null): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export async function writeSharedRecord(rows: unknown, now = Date.now()): Promise<{ appended: number }> {
+export async function writeSharedRecord(rows: unknown, actor: SharedRecordActor, now = Date.now()): Promise<{ appended: number }> {
+  if (!actorMayWrite(actor)) {
+    throw new SharedRecordWriteError("event", "Shared Record writes need a signed-in builder, steward, owner, or full-read grant.");
+  }
   if (!Array.isArray(rows)) throw new SharedRecordWriteError("record_rows", "Shared Record writes need a rows array.");
-  const incoming = rows.slice(0, 200).map((row) => parseIncomingEvent(row, now));
+  if (rows.some((row) => clientSpoofsActor(row, actor))) {
+    throw new SharedRecordWriteError("event", "Shared Record writes cannot take a builder id, name, or role from the request.");
+  }
+  const incoming = rows.slice(0, 200).map((row) => parseIncomingEvent(bindRowToActor(row, actor), now));
   return withTransaction(async (query) => {
     await query(`lock table shared_record_events in exclusive mode`);
     const existing = await query<{ seq: number | string; event_id: string; builder_id: string }>(
