@@ -1189,7 +1189,7 @@ export function HostShore({
           )}
           {tideLine && tide.stage === "clean" && <p>For real: {TIDE_ACTION}</p>}
           <p className="fine">{ready ? "Walk with the pad or the arrow keys. The globe is still here when you leave." : "Flying down to the welcome circle."}</p>
-          <button type="button" className="choice" onClick={onClose}>Back to the globe</button>
+          <button type="button" className="choice shore-back" onClick={onClose}><span className="shore-back-full">Back to the globe</span><span className="shore-back-short">Back</span></button>
         </div>
       )}
       {!shot && !frameFire && worldTree && ready && treeAt === null && (

@@ -4,10 +4,11 @@
 //   onLabels also gets rect: rect(placeId) is where a piece stands on screen (0..1), or null when you can't see its front. Keep names off the sign with it.
 //   w.goTo(placeId)  walk there   w.shot("map" | "arrival" | "arrival_phone" | null)  the agreed camera spots   w.stats()   w.close()
 import { buildVillage } from "./village.js";
+import { stillShadows } from "./shadows.js";
 
 /** @param {any} T @param {any} look @returns {any} */
 export function person(T, look = {}) {
-  const g = new T.Group(), M = (c) => new T.MeshStandardMaterial({ color: c, roughness: 0.85 }), skin = M(look.skin || "#b9805a"), hair = M(look.hair || "#2f1f17"), top = M(look.top || "#5f86a8"), low = M(look.low || "#5a3450");
+  const g = new T.Group(); g.userData.moves = 1.4; const M = (c) => new T.MeshStandardMaterial({ color: c, roughness: 0.85 }), skin = M(look.skin || "#b9805a"), hair = M(look.hair || "#2f1f17"), top = M(look.top || "#5f86a8"), low = M(look.low || "#5a3450");
   const add = (p, geo, m, x, y, z) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o; }, cap = (r, l) => new T.CapsuleGeometry(r, l, 4, 10);
   add(g, new T.SphereGeometry(0.155, 16, 12), skin, 0, 1.56, 0).scale.set(0.95, 1.12, 1); const h = add(g, new T.SphereGeometry(0.172, 16, 12, 0, 6.29, 0, 1.75), hair, 0, 1.6, -0.02); h.scale.set(1, 1.08, 1.06); h.rotation.x = -0.32;
   add(g, new T.CylinderGeometry(0.05, 0.06, 0.12, 8), skin, 0, 1.38, 0);
@@ -22,7 +23,7 @@ export function person(T, look = {}) {
 }
 
 /** @param {any} options @returns {Promise<any>} */
-export async function openVillage({ THREE: T, GLTFLoader, host, base = "./", record = null, look, onNear, onLabels, onReady, data, privateAssets = "", debug = false }) {
+export async function openVillage({ THREE: T, GLTFLoader, host, base = "./", record = null, look, onNear, onLabels, onReady, data, privateAssets = "", debug = false, still = true }) {
   const phone = Math.min(host.clientWidth, host.clientHeight) < 620, R = new T.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   let pr = Math.min(devicePixelRatio || 1, phone ? 1.6 : 2), light = false; R.setPixelRatio(pr); host.appendChild(R.domElement); Object.assign(R.domElement.style, { display: "block", width: "100%", height: "100%", touchAction: "none" });
   const v = await buildVillage({ THREE: T, GLTFLoader, renderer: R, base, phone, record, data, privateAssets, debug }), S = v.data, scene = new T.Scene(); scene.add(v.group); scene.fog = v.fog; scene.background = v.sky;
@@ -31,7 +32,7 @@ export async function openVillage({ THREE: T, GLTFLoader, host, base = "./", rec
   const size = () => { const w = host.clientWidth || 1, h = host.clientHeight || 1; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }; size(); const ro = new ResizeObserver(size); ro.observe(host);
   const shadow = new T.Mesh(new T.CircleGeometry(0.42, 20), new T.MeshBasicMaterial({ color: "#3a2a18", transparent: true, opacity: 0.22, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
   const info = Object.entries(S.info).map(([id, [name, says]]) => { const q = S.places.find((o) => o.id === id); return { id, name, says, get x() { return q.x; }, get z() { return q.z; }, r: (q.solid || 1.5) + 2.6, top: { "world-tree": 5.4, lodge: 9.6, "shared-table": 6.4, gate: 5, stall: 3.4 }[q.asset] || 1.8 }; });
-  const tmp = new T.Vector3();
+  const tmp = new T.Vector3(), shade = still ? stillShadows({ THREE: T, renderer: R, scene, sun: v.sun, camera: cam }) : null; // still: false draws every shadow again each frame, as before
   const rect = (id) => { const m = v.named[id]; if (!m) return null; const b = m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox); if (m.worldToLocal(tmp.copy(cam.position)).z < b.max.z) return null; let l = 1, r = 0, t = 1, u = 0; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) { m.localToWorld(tmp.set(x, y, b.max.z)).project(cam); if (tmp.z > 1) return null; const X = (tmp.x + 1) / 2, Y = (1 - tmp.y) / 2; l = Math.min(l, X); r = Math.max(r, X); t = Math.min(t, Y); u = Math.max(u, Y); } return r > l && u > t ? { left: l, right: r, top: t, bottom: u } : null; };
   function frame(now) {
     if (!on) return; requestAnimationFrame(frame); const t = (now - start) / 1000, dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
@@ -41,11 +42,11 @@ export async function openVillage({ THREE: T, GLTFLoader, host, base = "./", rec
     const y = Math.max(-0.35, v.height(p.x, p.z)); let e = yaw - me.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); me.rotation.y += e * Math.min(1, dt * 11); me.position.set(p.x, me.position.y + (y - me.position.y) * Math.min(1, dt * 12), p.z); me.userData.step(dt, sp, t); shadow.position.set(p.x, y + 0.03, p.z);
     if (shot) { const c = S.cameras[shot]; cam.fov = c.fov; cam.position.set(...c.position); cam.lookAt(...c.target); }
     else { focus.lerp(tmp.set(p.x, me.position.y + 1.45, p.z), Math.min(1, dt * 8)); cam.fov = phone ? 62 : 52; const h = Math.cos(el) * dist; let X = focus.x + Math.sin(az) * h, Z = focus.z + Math.cos(az) * h; cam.position.set(X, Math.max(focus.y + Math.sin(el) * dist, v.height(X, Z) + 0.7, 0.8), Z); cam.lookAt(focus.x - Math.sin(az) * 1.6, focus.y + 0.35, focus.z - Math.cos(az) * 1.6); }
-    cam.updateProjectionMatrix(); v.update(t); R.render(scene, cam);
+    cam.updateProjectionMatrix(); v.update(t); if (shade) shade.update(t); R.render(scene, cam);
     let n = null, bd = 1e9; for (const o of info) { const d = Math.hypot(o.x - p.x, o.z - p.z) - o.r; if (d < 0 && d < bd) { bd = d; n = o; } } if (n !== near) { near = n; onNear && onNear(n); }
     if (onLabels) onLabels(info.map((o) => { tmp.set(o.x, v.height(o.x, o.z) + o.top, o.z); const d = tmp.distanceTo(cam.position); tmp.project(cam); return { ...o, d, sx: (tmp.x + 1) / 2, sy: (1 - tmp.y) / 2, seen: tmp.z < 1 && Math.abs(tmp.x) < 1 && Math.abs(tmp.y) < 1 }; }), rect);
-    fn++; if (now - ft > 2500) { fps = ft ? Math.round((fn * 1000) / (now - ft)) : 0; fn = 0; ft = now; if (fps && fps < 26 && !light) { light = true; pr = 1; R.setPixelRatio(1); R.shadowMap.autoUpdate = false; size(); } }
+    fn++; if (now - ft > 2500) { fps = ft ? Math.round((fn * 1000) / (now - ft)) : 0; fn = 0; ft = now; if (fps && fps < 26 && !light) { light = true; pr = 1; R.setPixelRatio(1); if (!shade || !shade.still()) R.shadowMap.autoUpdate = false; size(); } }
   }
   requestAnimationFrame(frame); onReady && onReady(v);
-  return { rect, add: (o) => { const i = info.findIndex((q) => q.id === o.id); if (i < 0) info.push(o); }, move: (x, y) => { inp = [x, y]; }, turn: (dx, dy) => { az -= dx * 0.006; el = Math.max(-0.05, Math.min(1.1, el + dy * 0.004)); }, zoom: (k) => { dist = Math.max(3, Math.min(16, dist * k)); }, goTo: (id) => { const o = info.find((q) => q.id === id); if (o) goal = { x: o.x, z: o.z, r: o.r - 0.6 }; }, jump: (id) => { const o = S.places.find((q) => q.id === id); if (!o) return; goal = null; const spots = [{ x: o.x, z: o.z + 3.2 }, { x: o.x, z: o.z - 3.2 }, { x: o.x - 3.2, z: o.z }, { x: o.x + 3.2, z: o.z }]; p = spots.find((q) => v.shoreDist(q.x, q.z) >= -0.2 && v.height(q.x, q.z) <= 3) || spots[0]; yaw = Math.atan2(o.x - p.x, o.z - p.z); az = yaw + Math.PI; }, shot: (k) => { shot = k && S.cameras[k] ? k : null; }, stats: () => ({ fps, light, shadows: R.shadowMap.enabled, calls: R.info.render.calls, triangles: R.info.render.triangles, version: S.version, missing: v.missing, standIns: v.standIns }), village: v, at: () => p, close: () => { on = false; ro.disconnect(); R.dispose(); R.domElement.remove(); } };
+  return { rect, add: (o) => { const i = info.findIndex((q) => q.id === o.id); if (i < 0) info.push(o); }, move: (x, y) => { inp = [x, y]; }, turn: (dx, dy) => { az -= dx * 0.006; el = Math.max(-0.05, Math.min(1.1, el + dy * 0.004)); }, zoom: (k) => { dist = Math.max(3, Math.min(16, dist * k)); }, goTo: (id) => { const o = info.find((q) => q.id === id); if (o) goal = { x: o.x, z: o.z, r: o.r - 0.6 }; }, jump: (id) => { const o = S.places.find((q) => q.id === id); if (!o) return; goal = null; const spots = [{ x: o.x, z: o.z + 3.2 }, { x: o.x, z: o.z - 3.2 }, { x: o.x - 3.2, z: o.z }, { x: o.x + 3.2, z: o.z }]; p = spots.find((q) => v.shoreDist(q.x, q.z) >= -0.2 && v.height(q.x, q.z) <= 3) || spots[0]; yaw = Math.atan2(o.x - p.x, o.z - p.z); az = yaw + Math.PI; }, shot: (k) => { shot = k && S.cameras[k] ? k : null; }, stats: () => ({ fps, light, shadows: R.shadowMap.enabled, calls: R.info.render.calls, triangles: R.info.render.triangles, version: S.version, missing: v.missing, standIns: v.standIns }), village: v, at: () => p, close: () => { on = false; ro.disconnect(); if (shade) shade.close(); R.dispose(); R.domElement.remove(); } };
 }

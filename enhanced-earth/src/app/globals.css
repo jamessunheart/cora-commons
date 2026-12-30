@@ -350,14 +350,57 @@ button, input, select { font: inherit; color: inherit; }
   background: rgba(8, 7, 12, 0.78);
 }
 
+.shore-back-short { display: none; }
+
 @media (max-width: 700px) {
   .shore-hud {
     top: auto;
-    bottom: 168px;
-    width: min(280px, calc(100vw - 24px));
-    max-height: 22vh;
+    left: 12px;
+    right: 234px;
+    bottom: 16px;
+    width: auto;
+    height: 44px;
+    max-height: 44px;
+    overflow: hidden;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 14px;
+  }
+  .shore-hud .eyebrow,
+  .shore-hud ul,
+  .shore-hud .fine {
+    display: none;
+  }
+  .shore-hud > p:not(:has(.choice)) {
+    margin: 0;
+    min-width: 0;
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  .shore-hud .choice {
+    flex: none;
+    margin: 0;
+    padding: 6px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .shore-back-full { display: none; }
+  .shore-back-short { display: inline; }
+  .shore-hud:has(.shore-tide),
+  .shore-hud:has(p .choice),
+  .shore-hud:has(> button.choice:not(.shore-back)) {
+    height: auto;
+    max-height: 28vh;
+    flex-wrap: wrap;
+    align-content: center;
+    padding: 6px 8px;
     overflow: auto;
-    padding: 8px 10px;
   }
 }
 

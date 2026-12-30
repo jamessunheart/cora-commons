@@ -48,6 +48,13 @@ export async function buildVillage({ THREE: T, GLTFLoader, renderer, base = "./"
   const height = (x, z) => look(H, x, z);
 
   const grid = () => { const p = [], ix = []; for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) p.push(gx[i], 0, gz[j]); for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + NX + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); } const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(p, 3)); g.setIndex(ix); return g; };
+  // Splits a grid into blocks that share one set of points, so blocks behind the player are skipped. keep(corners) drops squares nobody can ever see.
+  const blocks = (g, mat, keep, name, ox = 4, oz = 3) => {
+    const lists = Array.from({ length: ox * oz }, () => []), pos = g.attributes.position, out = [];
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + NX + 1; if (keep(D[a], D[a + 1], D[b], D[b + 1])) lists[Math.floor((j * oz) / NZ) * ox + Math.floor((i * ox) / NX)].push(a, b, a + 1, a + 1, b, b + 1); }
+    for (const ix of lists) { if (!ix.length) continue; const part = new T.BufferGeometry(), box = new T.Box3(); for (const k in g.attributes) part.setAttribute(k, g.attributes[k]); part.setIndex(ix); for (const k of ix) box.expandByPoint(V(pos.getX(k), pos.getY(k), pos.getZ(k))); part.boundingBox = box; part.boundingSphere = box.getBoundingSphere(new T.Sphere()); const m = new T.Mesh(part, mat); m.name = name; G.add(m); out.push(m); }
+    return out;
+  };
   const NOISE = "float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}float fbm(vec2 p){return vn(p)*.5+vn(p*2.1+7.)*.3+vn(p*4.3+3.)*.2;}\n";
   const paths = [S.path, S.path_green].map((L) => new T.CatmullRomCurve3(L.map(([x, z]) => V(x, 0, z))).getSpacedPoints(60).map((p) => [p.x, p.z]));
   const land = grid(), lp = land.attributes.position, green = new Float32Array(H.length), trail = new Float32Array(H.length);
@@ -60,7 +67,7 @@ export async function buildVillage({ THREE: T, GLTFLoader, renderer, base = "./"
     q.vertexShader = "attribute float aG;attribute float aT;varying float vG;varying float vT;varying vec3 vW;\n" + q.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvG=aG;vT=aT;vW=(modelMatrix*vec4(position,1.)).xyz;");
     q.fragmentShader = "varying float vG;varying float vT;varying vec3 vW;uniform vec3 sA,sW,gA,gB;\n" + NOISE + q.fragmentShader.replace("#include <color_fragment>", `{vec2 p=vW.xz;float a=fbm(p*.45),b=fbm(p*2.3),c=vn(p*17.);vec3 s=sA*(.9+.2*a)*(.95+.09*c);s*=1.-.05*smoothstep(.3,.9,sin((p.y+p.x*.4+a*4.)*4.5)*.5+.5);s=mix(s,sW,1.-smoothstep(.02,.24,vW.y+(b-.5)*.08));vec3 g=mix(gA,gB,smoothstep(.3,.75,a))*(.78+.44*b)*(.9+.2*c);float k=smoothstep(.36,.62,vG*(1.-vT*.8)+(b-.5)*.42);diffuseColor.rgb=mix(s,g,k);}`);
   };
-  const ground = new T.Mesh(land, landMat); ground.receiveShadow = true; ground.name = "ground"; G.add(ground);
+  blocks(land, landMat, (...d) => Math.max(...d) > -14, "ground").forEach((m) => { m.receiveShadow = true; }); // further out the sea hides the sand
 
   // ---- Sea: clear at the edge, deeper blue-green further out, with moving foam.
   const sg = grid(); sg.setAttribute("aD", new T.BufferAttribute(D.map((v) => -v), 1));
@@ -77,7 +84,7 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }` });
-  const sea = new T.Mesh(sg, seaMat); sea.position.y = 0.05; sea.renderOrder = 1; G.add(sea);
+  blocks(sg, seaMat, (...d) => Math.min(...d) < 1.6, "sea").forEach((m) => { m.position.y = 0.05; m.renderOrder = 1; }); // the shader draws no sea further inland than this
   const far = new T.Mesh(new T.RingGeometry(60, 420, 48, 1), new T.MeshBasicMaterial({ color: C("deep") })); far.rotation.x = -Math.PI / 2; far.position.y = -0.6; G.add(far);
 
   // ---- Light
@@ -94,22 +101,25 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
   leafMat.onBeforeCompile = (q) => { q.uniforms.wT = time; q.vertexShader = "uniform float wT;\n" + q.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n#ifdef USE_INSTANCING\n{float o=instanceMatrix[3].x*.7+instanceMatrix[3].z*.5;transformed+=vec3(sin(wT*1.1+o+position.y*2.),0.,cos(wT*.9+o))*.025*(position.y+1.);}\n#endif"); q.fragmentShader = q.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal=normalize(vNormal);"); };
   const M4 = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler();
   const many = (geo, mat, L, shadow = true) => { const m = new T.InstancedMesh(geo, mat, L.length); L.forEach((o, i) => { M4.compose(V(o.x, o.y, o.z), Q.setFromEuler(E.set(o.rx || 0, o.ry || 0, o.rz || 0)), V(o.sx, o.sy ?? o.sx, o.sz ?? o.sx)); m.setMatrixAt(i, M4); if (o.c) m.setColorAt(i, o.c); }); m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; G.add(m); return m; };
+  // The same, in slices around the village centre, so the slices behind the player are skipped.
+  const around = (n, geo, mat, L, shadow = true) => { const parts = Array.from({ length: n }, () => []); for (const o of L) parts[Math.floor(((Math.atan2(o.z, o.x - 3) / 6.2832 + 1) % 1) * n) % n].push(o); return parts.filter((p) => p.length).map((p) => { const m = many(geo, mat, p, shadow); if (m.computeBoundingSphere) { m.computeBoundingSphere(); m.boundingSphere.radius += 0.3; m.frustumCulled = true; } return m; }); };
   const L1 = C("leaf"), L2 = C("leaf_light"), tint = (r, k = 0) => L1.clone().lerp(L2, clamp(k + r * 0.75, 0, 1)).multiplyScalar(0.85 + r * 0.35);
   const balls = [], far2 = [], trunks = [], r1 = rng(21), wood = C("wood");
   S.plants.jungle.forEach(([x, z, s, y]) => { const h = height(x, z), t = 3.1 * s, near = Math.hypot(x - 3, z) < 26; trunks.push({ x, y: h + t / 2 - 0.3, z, sx: 0.24 * s, sy: t + 0.6, ry: y, c: wood.clone().multiplyScalar(0.65 + r1() * 0.3) }); const c = r1(), P = near ? 5 : 3; for (let i = 0; i < P; i++) { const a = y + (i * 6.283) / Math.max(1, P - 1), q = i ? 1.35 * s : 0; (near ? balls : far2).push({ x: x + Math.cos(a) * q, y: h + t + (i ? r1() * 0.8 : 1.1) * s, z: z + Math.sin(a) * q, sx: (i ? 1.35 : 1.7) * s * (0.9 + r1() * 0.3) * (near ? 1 : 1.25), ry: r1() * 6, c: tint(c * 0.6 + r1() * 0.4) }); } });
   S.plants.bush.forEach(([x, z, s, y], i) => { const h = height(x, z); for (let k = 0; k < 2; k++) balls.push({ x: x + Math.cos(y + k * 2) * 0.5 * s, y: h + 0.34 * s, z: z + Math.sin(y + k * 2) * 0.5 * s, sx: (0.75 - k * 0.15) * s, ry: y + k, c: tint(((i * 7) % 10) / 10, 0.1) }); });
-  many(new T.CylinderGeometry(0.62, 1, 1, 7), new T.MeshStandardMaterial({ roughness: 0.95 }), trunks);
+  many(new T.CylinderGeometry(0.62, 1, 1, 7, 1, true), new T.MeshStandardMaterial({ roughness: 0.95 }), trunks);
   // Hills beyond the village read as one mass of trees.
   const rh = rng(77), hill = []; for (let i = 0; hill.length < (phone ? 230 : 420) && i < 6000; i++) { const x = -56 + rh() * 146, z = -76 + rh() * 78, h = height(x, z); if (h < 3.2) continue; const s = 2.1 + rh() * 1.5; hill.push({ x, y: h + s * 0.35, z, sx: s, sy: s * 0.85, ry: rh() * 6, c: tint(rh() * 0.7).multiplyScalar(0.92) }); }
-  many(leafBall(phone ? 16 : 24, 1.05), leafMat, far2.concat(hill), false);
+  around(8, leafBall(phone ? 16 : 24, 1.05), leafMat, far2.concat(hill), false);
 
   // ---- The World Tree's crown. Golden lights are checked work, hanging lanterns are work still waiting for someone's check.
   const wt = S.places.find((p) => p.asset === "world-tree"), wy = height(wt.x, wt.z), rt = rng(9), crown = [];
   for (let i = 0; i < 26; i++) { const a = i * 2.39996, k = Math.sqrt((i + 0.5) / 26), R = 4.7 * k; crown.push({ x: wt.x + Math.cos(a) * R, y: wy + 9.6 - 3 * k * k + rt() * 0.8, z: wt.z + Math.sin(a) * R, sx: 1.75 + rt() * 0.55, ry: rt() * 6, c: tint(rt() * 0.6 + (1 - k) * 0.4, 0.05) }); }
-  many(leafBall(phone ? 34 : 54, 0.78), leafMat, balls.concat(crown));
+  around(6, leafBall(phone ? 34 : 54, 0.78), leafMat, balls.concat(crown));
   const glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 1, 32, 32, 31); g.addColorStop(0, "rgba(255,240,200,1)"); g.addColorStop(0.25, "rgba(255,205,120,.6)"); g.addColorStop(1, "rgba(255,170,70,0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
-  const glowMat = new T.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false }), glow = (x, y, z, s) => { const o = new T.Sprite(glowMat); o.position.set(x, y, z); o.scale.setScalar(s); G.add(o); return o; };
-  { const o = glow(sun.x * 300, 34, sun.z * 300, 190); o.renderOrder = -4; }
+  const glowMat = new T.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false }), halos = [], glow = (x, y, z, s) => { halos.push({ x, y, z, sx: s }); }; // lantern glows, drawn together below
+  const flare = (x, y, z, s) => { const o = new T.Sprite(glowMat); o.position.set(x, y, z); o.scale.setScalar(s); G.add(o); return o; };
+  { const o = flare(sun.x * 300, 34, sun.z * 300, 190); o.renderOrder = -4; }
   const lampGeo = new T.SphereGeometry(1, 10, 8), lampMat = new T.MeshStandardMaterial({ color: C("lantern"), emissive: C("lantern"), emissiveIntensity: 1.5, roughness: 0.7 }), dark = new T.MeshStandardMaterial({ color: "#5a3a22", roughness: 0.9 });
   const lamps = [], cords = [], posts = [], done = record.filter((x) => x.s === "passed"), wait = record.filter((x) => x.s !== "passed"), marks = [];
   done.forEach((x, i) => { const c = crown[(i * 5 + 3) % crown.length], d = V(c.x - wt.x, 1.2, c.z - wt.z).normalize(), p = V(c.x, c.y, c.z).addScaledVector(d, c.sx * 0.95); lamps.push({ x: p.x, y: p.y, z: p.z, sx: 0.16 }); glow(p.x, p.y, p.z, 1.9); marks.push({ ...x, at: p }); });
@@ -117,6 +127,7 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
 
   // ---- Paths, lights on posts, benches, fire
   const stone = new T.MeshStandardMaterial({ color: C("stone"), roughness: 0.95, flatShading: true }), slab = new T.CylinderGeometry(0.9, 1, 1, 7), slabs = [], rs = rng(33);
+  slab.setIndex(Array.from(slab.index.array).slice(0, 63)); // no underside: it lies on the ground
   paths.forEach((L) => { for (let i = 0; i < L.length; i++) for (let k = -1; k <= 1; k++) { const [x, z] = L[i], [a, b] = L[Math.min(i + 1, L.length - 1)], dx = a - x || 0.01, dz = b - z, q = Math.hypot(dx, dz) || 1, o = k * 0.62 + (rs() - 0.5) * 0.25, X = x + (-dz / q) * o + (rs() - 0.5) * 0.2, Z = z + (dx / q) * o + (rs() - 0.5) * 0.2; if (rs() < 0.12) continue; slabs.push({ x: X, y: height(X, Z) + 0.02, z: Z, sx: 0.24 + rs() * 0.13, sy: 0.1, sz: 0.2 + rs() * 0.1, ry: rs() * 3, c: new T.Color().setScalar(0.85 + rs() * 0.35) }); } });
   S.plants.pebble.forEach(([x, z, s, y]) => slabs.push({ x, y: height(x, z) + s * 0.1, z, sx: s, sy: s * 0.7, sz: s * 0.8, ry: y }));
   const box = new T.BoxGeometry(1, 1, 1), cyl = new T.CylinderGeometry(1, 1, 1, 8), beams = [], logs = [], solids = [];
@@ -127,11 +138,12 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
     if (p.asset === "log-bench") { const c = Math.cos(p.yaw), s = Math.sin(p.yaw); beams.push({ x: p.x, y: y + 0.46, z: p.z, sx: 2.1, sy: 0.16, sz: 0.52, ry: p.yaw }); for (const k of [-0.75, 0.75]) logs.push({ x: p.x + c * k, y: y + 0.18, z: p.z - s * k, sx: 0.2, sy: 0.5, ry: p.yaw, rx: Math.PI / 2 }); }
     if (p.asset === "fire-circle") { for (let i = 0; i < 13; i++) { const a = (i / 13) * 6.283; slabs.push({ x: p.x + Math.cos(a) * 0.95, y: y + 0.13, z: p.z + Math.sin(a) * 0.95, sx: 0.24 + rs() * 0.07, sy: 0.32, sz: 0.2, ry: -a + 1.57, rx: 0.1 }); } for (let i = 0; i < 6; i++) { const a = i * 1.047; logs.push({ x: p.x + Math.cos(a) * 0.24, y: y + 0.36, z: p.z + Math.sin(a) * 0.24, sx: 0.075, sy: 0.95, rz: Math.cos(a) * 0.55, rx: -Math.sin(a) * 0.55 }); } }
   }
-  const poles = S.places.filter((p) => p.asset === "lantern-pole"); for (let i = 0; i < poles.length - 1; i++) { const a = poles[i], b = poles[i + 1], ya = height(a.x, a.z) + 3.25, yb = height(b.x, b.z) + 3.25; let o = null; for (let k = 0; k <= 8; k++) { const t = k / 8, q = V(mix(a.x, b.x, t), mix(ya, yb, t) - Math.sin(t * Math.PI) * 0.75, mix(a.z, b.z, t)); if (o) { const d = V().subVectors(q, o), m = new T.Mesh(cyl, dark); m.scale.set(0.014, d.length(), 0.014); m.position.copy(o).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); G.add(m); } if (k % 2 && k) { lamps.push({ x: q.x, y: q.y - 0.32, z: q.z, sx: 0.15, sy: 0.24 }); glow(q.x, q.y - 0.32, q.z, 0.9); } o = q; } }
+  const poles = S.places.filter((p) => p.asset === "lantern-pole"); for (let i = 0; i < poles.length - 1; i++) { const a = poles[i], b = poles[i + 1], ya = height(a.x, a.z) + 3.25, yb = height(b.x, b.z) + 3.25; let o = null; for (let k = 0; k <= 8; k++) { const t = k / 8, q = V(mix(a.x, b.x, t), mix(ya, yb, t) - Math.sin(t * Math.PI) * 0.75, mix(a.z, b.z, t)); if (o) { const d = V().subVectors(q, o), l = d.length(), c = V().copy(o).addScaledVector(d, 0.5), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())); cords.push({ x: c.x, y: c.y, z: c.z, sx: 0.014, sy: l, rx: e.x, ry: e.y, rz: e.z }); } if (k % 2 && k) { lamps.push({ x: q.x, y: q.y - 0.32, z: q.z, sx: 0.15, sy: 0.24 }); glow(q.x, q.y - 0.32, q.z, 0.9); } o = q; } }
   many(slab, stone, slabs); many(box, dark, beams); many(cyl, new T.MeshStandardMaterial({ color: "#7a4f2c", roughness: 0.9 }), logs); many(cyl, new T.MeshStandardMaterial({ color: "#b0894a", roughness: 0.8 }), posts); if (cords.length) many(cyl, dark, cords, false); if (lamps.length) many(lampGeo, lampMat, lamps, false);
+  if (halos.length) { const m = many(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { map: { value: glowTex } }, vertexShader: "varying vec2 u;void main(){u=uv;vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy*length(instanceMatrix[0].xyz);gl_Position=projectionMatrix*p;}", fragmentShader: "uniform sampler2D map;varying vec2 u;void main(){gl_FragColor=texture2D(map,u);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}" }), halos, false); m.receiveShadow = false; m.name = "glows"; }
   const fp = S.places.find((p) => p.asset === "fire-circle"), fy = height(fp.x, fp.z), flames = [], flameMat = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { t: time }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: NOISE + "varying vec2 u;uniform float t;void main(){vec2 p=u-vec2(.5,0.);float n=fbm(vec2(p.x*5.,p.y*4.-t*2.2));float w=(1.-p.y)*.42+.02;float f=smoothstep(w,w*.25,abs(p.x+(n-.5)*.35*p.y))*smoothstep(1.,.35,p.y+n*.35);gl_FragColor=vec4(mix(vec3(1.,.28,.05),vec3(1.,.82,.36),f*(1.-p.y)),f*.95);}" });
   for (let i = 0; i < 3; i++) { const m = new T.Mesh(new T.PlaneGeometry(1.15, 1.5), flameMat); m.position.set(fp.x, fy + 0.85, fp.z); m.rotation.y = i * 1.047; G.add(m); flames.push(m); }
-  const fireL = new T.PointLight(S.colors.flame, 14, 11, 1.8); fireL.position.set(fp.x, fy + 1, fp.z); G.add(fireL); const fireG = glow(fp.x, fy + 0.8, fp.z, 4.2);
+  const fireL = new T.PointLight(S.colors.flame, 14, 11, 1.8); fireL.position.set(fp.x, fy + 1, fp.z); G.add(fireL); const fireG = flare(fp.x, fy + 0.8, fp.z, 4.2);
 
   // ---- Grass and fern tufts
   const blade = (() => { const p = [], n = [], col = [], r = rng(3); for (let i = 0; i < 9; i++) { const a = i * 2.4, x = Math.cos(a) * 0.12 * (i / 9 + 0.3), z = Math.sin(a) * 0.12 * (i / 9 + 0.3), h = 0.3 + r() * 0.28, l = 0.22; const c = Math.cos(a + 1.57) * 0.03, s = Math.sin(a + 1.57) * 0.03; p.push(x - c, 0, z - s, x + c, 0, z + s, x + Math.cos(a) * l, h, z + Math.sin(a) * l); for (let k = 0; k < 3; k++) { n.push(0, 1, 0); const v = k === 2 ? 1.15 : 0.55; col.push(v, v, v * 0.8); } } const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(p, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(n, 3)); g.setAttribute("color", new T.Float32BufferAttribute(col, 3)); return g; })();
@@ -155,13 +167,13 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
     geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
     const put = (x, y, z, s, yaw, id) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true; m.name = id; G.add(m); if (debug && standIn) { const tag = standInLabel(T, "stand-in"); tag.position.set(x, y + Math.max(1.2, (b.max.y - b.min.y) * s + 0.4), z); G.add(tag); } return m; };
     if (standIn) standIns.push(k);
-    if (k === "palm") { const hgt = b.max.y - b.min.y; many(geo, mat, S.plants.palm.map(([x, z, s, y]) => ({ x, y: height(x, z) - 0.1, z, sx: (6.4 * s) / hgt, ry: y }))); if (debug && standIn) { const tag = standInLabel(T, "stand-in palm"); const [x, z] = S.plants.palm[0]; tag.position.set(x, height(x, z) + 6.8, z); G.add(tag); } return; }
+    if (k === "palm") { const hgt = b.max.y - b.min.y; around(4, geo, mat, S.plants.palm.map(([x, z, s, y]) => ({ x, y: height(x, z) - 0.1, z, sx: (6.4 * s) / hgt, ry: y }))); if (debug && standIn) { const tag = standInLabel(T, "stand-in palm"); const [x, z] = S.plants.palm[0]; tag.position.set(x, height(x, z) + 6.8, z); G.add(tag); } return; }
     if (k === "world-tree") { const list = Array.isArray(mat) ? mat : [mat]; for (const item of list) if (item && item.color) item.color.setRGB(1.5, 1.12, 0.8); }
     for (const p of S.places.filter((q) => q.asset === k)) named[p.id] = put(p.x, p.y ?? height(p.x, p.z) - (k === "boulders" ? 0.5 : k === "world-tree" ? 0.25 : 0.06), p.z, p.scale, p.yaw, p.id);
   }));
 
   return {
-    group: G, data: S, height, shoreDist: (x, z) => look(D, x, z), fog: new T.Fog(fogC, S.light.fog_near, S.light.fog_far), sky: fogC, cameras: S.cameras, named, missing, standIns, marks, record,
+    group: G, sun: key, data: S, height, shoreDist: (x, z) => look(D, x, z), fog: new T.Fog(fogC, S.light.fog_near, S.light.fog_far), sky: fogC, cameras: S.cameras, named, missing, standIns, marks, record,
     walk(p, dx, dz) { let x = p.x + dx, z = p.z + dz; for (const [a, b, r] of solids) { const q = Math.hypot(x - a, z - b), R = r + 0.35; if (q < R && q > 1e-4) { x = a + ((x - a) / q) * R; z = b + ((z - b) / q) * R; } } if (look(D, x, z) < -0.7 || height(x, z) > 3 || x < -30 || x > 40 || z > 24) return p; return { x, z }; },
     update(t) { time.value = t; const f = 0.85 + Math.sin(t * 11) * 0.08 + Math.sin(t * 23) * 0.07; fireL.intensity = 14 * f; fireG.scale.setScalar(4 * f); for (const k of ["longtail-1", "longtail-2"]) { const b = named["koh-phangan/" + k]; if (b) { b.position.y = 0.1 + Math.sin(t * 0.9 + b.position.x) * 0.04; b.rotation.z = Math.sin(t * 0.7 + b.position.z) * 0.02; } } },
   };

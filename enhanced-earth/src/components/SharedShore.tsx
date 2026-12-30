@@ -197,7 +197,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
               {builderLines.map((line) => <li key={line}>{line}</li>)}
             </ul>
           )}
-          <button type="button" className="choice" onClick={onClose}>Back to the globe</button>
+          <button type="button" className="choice shore-back" onClick={onClose}><span className="shore-back-full">Back to the globe</span><span className="shore-back-short">Back</span></button>
         </div>
       )}
       {!shot && (
