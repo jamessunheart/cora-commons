@@ -1,11 +1,45 @@
-import { readSharedRecord, sharedRecordTokenOk, writeSharedRecord } from "@/lib/sharedRecordMirror";
+import { resolvePlayer } from "@/lib/guest";
+import { canControlWorld } from "@/lib/worldControls";
+import { sql } from "@/lib/db";
+import {
+  SharedRecordWriteError,
+  readFullSharedRecord,
+  readPublicSharedRecord,
+  sharedRecordTokenOk,
+  writeSharedRecord,
+} from "@/lib/sharedRecordMirror";
+import { mayReadFullRecord } from "@/lib/sharedRecordRules";
 
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "cache-control": "private, no-store" };
 
-export async function GET() {
-  return Response.json({ rows: await readSharedRecord() }, { headers: NO_STORE });
+async function membershipLevel(owner: string): Promise<string | null> {
+  const rows = await sql<{ membership_level: string }>(
+    `select membership_level from player_state where owner_key = $1`,
+    [owner],
+  );
+  return rows[0]?.membership_level ?? null;
+}
+
+export async function GET(request: Request) {
+  const full = new URL(request.url).searchParams.get("full") === "1";
+  if (!full) {
+    return Response.json({ rows: await readPublicSharedRecord() }, { headers: NO_STORE });
+  }
+  const session = await resolvePlayer(request, false);
+  if (!session.owner) {
+    return Response.json({ error: "A full Shared Record read needs a signed-in owner, builder, or steward." }, { status: 401, headers: NO_STORE });
+  }
+  const allowed = mayReadFullRecord({
+    signedIn: session.kind === "person" || session.kind === "key",
+    isOwner: await canControlWorld(session.owner),
+    membershipLevel: await membershipLevel(session.owner),
+  });
+  if (!allowed) {
+    return Response.json({ error: "Only the owner, a builder, or a steward can read the full Shared Record." }, { status: 403, headers: NO_STORE });
+  }
+  return Response.json({ rows: await readFullSharedRecord() }, { headers: NO_STORE });
 }
 
 export async function POST(request: Request) {
@@ -17,8 +51,11 @@ export async function POST(request: Request) {
   }
   const body = (await request.json().catch(() => ({}))) as { rows?: unknown };
   try {
-    return Response.json({ rows: await writeSharedRecord(body.rows) }, { headers: NO_STORE });
-  } catch {
-    return Response.json({ error: "Could not save the Shared Record rows." }, { status: 400, headers: NO_STORE });
+    return Response.json(await writeSharedRecord(body.rows), { headers: NO_STORE });
+  } catch (error) {
+    const code = error instanceof SharedRecordWriteError ? error.code : "record_rows";
+    const status = code === "duplicate" || code === "replay" ? 409 : 400;
+    const message = error instanceof Error ? error.message : "Could not save the Shared Record rows.";
+    return Response.json({ error: message }, { status, headers: NO_STORE });
   }
 }

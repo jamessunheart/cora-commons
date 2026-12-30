@@ -20,6 +20,7 @@ test("the shared scene stays behind its flag and names Claude's files", () => {
   assert.equal(loader.includes("openVillage"), true);
   assert.equal(loader.includes("buildVillage") || windowFile.includes("buildVillage"), true);
   assert.equal(village.includes("export async function buildVillage"), true);
+  assert.equal(village.includes("mergePieceMeshes"), true);
   assert.equal(loader.includes("mount(host, scene, shot)"), false);
   assert.equal(app.includes("sharedScene"), true);
   assert.equal(app.includes('params.get("shared-scene")'), true);

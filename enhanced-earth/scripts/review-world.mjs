@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
-const port = 43125;
+const port = Number(process.env.REVIEW_PORT || 43140);
 const base = `http://127.0.0.1:${port}`;
 const identityPath = new URL("../cursor/identity.dev.js", import.meta.url);
 const originalIdentity = await readFile(identityPath, "utf8");
@@ -71,6 +71,16 @@ try {
   }
   assert.equal(limited, true);
   console.log("signed-out /api/world hides join codes, host member names, and human mentor names");
+  const record = await fetch(`${base}/api/shared-record`);
+  const recordBody = await record.json();
+  assert.equal(record.ok, true);
+  assert.equal(Array.isArray(recordBody.rows), true);
+  for (const row of recordBody.rows) {
+    assert.deepEqual(Object.keys(row).sort(), ["name", "piece", "status", "time"]);
+  }
+  const full = await fetch(`${base}/api/shared-record?full=1`);
+  assert.equal(full.status === 401 || full.status === 403, true);
+  console.log("anonymous Shared Record reads stay on the public allowlist");
 } finally {
   if (child.pid) {
     try { process.kill(-child.pid, "SIGTERM"); } catch { child.kill("SIGTERM"); }

@@ -6,8 +6,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { setShoreAmbience } from "@/lib/ambient";
 import { TIDE_ACTION, newTide, tideLine as tideText, tideStep, type TideEvent } from "@/lib/mechanics";
 import { openVillage, person } from "@/one/window.js";
-import { builderNow, drawBuilders, recordEvents, roster } from "@/one/builders.js";
+import { drawBuilders } from "@/one/builders.js";
 import { mountTide } from "@/one/tideCarry.js";
+import { privateSceneAssetsUrl } from "@/lib/sceneAssets";
 
 // The Koh Phangan village, drawn from the ONE scene file every version loads (public/one/village.scene.json).
 // It takes the same props as HostShore, so either can be used. Nothing about the layout or look belongs in this file.
@@ -17,13 +18,15 @@ type Village = {
   move(x: number, y: number): void;
   turn(dx: number, dy: number): void;
   shot(name: string | null): void;
+  goTo(id: string): void;
+  jump(id: string): void;
   close(): void;
-  stats(): { missing: string[] };
+  stats(): { missing: string[]; fps?: number; shadows?: boolean; light?: boolean };
   at(): { x: number; z: number };
   village: { group: unknown; height(x: number, z: number): number; update(t: number): void };
 };
 type Box = { left: number; right: number; top: number; bottom: number };
-type RecordRow = { Kind?: string; By?: string; Receipt?: string; Added?: string; Event?: string; Verdict?: string; "Recorded by"?: string };
+type RecordRow = { name?: string; status?: string; piece?: string; time?: string };
 
 const SIGN = "koh-phangan/welcome-gate/sign";
 
@@ -89,8 +92,11 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
         return [] as RecordRow[];
       }
     };
+    const debug = process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).get("debug") === "1";
     openVillage({
       THREE, GLTFLoader, host: el, base: "/one/",
+      privateAssets: privateSceneAssetsUrl(),
+      debug,
       onNear: (place: Place | null) => { if (!gone) setNear(place); },
       onLabels: (list: Spot[], rect: (id: string) => Box | null) => {
         const box = labels.current;
@@ -103,7 +109,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
           if (node.textContent !== spot.name) { node.textContent = spot.name; node.dataset.half = String(node.offsetWidth / 2 / wide); }
           const half = Number(node.dataset.half);
           const over = Boolean(sign && spot.sx + half > sign.left && spot.sx - half < sign.right && spot.sy > sign.top && spot.sy - 26 / tall < sign.bottom);
-          const show = spot.seen && !over && spot.d > 7 && spot.d < 48;
+          const show = spot.seen && !over && spot.id !== "koh-phangan/welcome-gate" && spot.d > 7 && spot.d < 48;
           node.style.opacity = show ? String(Math.min(1, (50 - spot.d) / 12)) : "0";
           node.style.transform = `translate(${spot.sx * wide}px, ${spot.sy * tall}px) translate(-50%, -100%)`;
         });
@@ -116,29 +122,31 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
       const rows = await loadRecord();
       if (gone) return;
       const figures = drawBuilders({ THREE, village: opened.village, person });
-      const events = recordEvents(rows);
-      const now = Date.now();
-      const lines = roster(rows).map((builder) => {
-        const current = builderNow(builder.id, events, now);
-        figures.set(builder.id, current.state);
-        const mark = builder.ai ? "AI" : "guest";
-        return `${builder.name} · ${mark} · ${current.state}${current.text ? ` · ${current.text}` : ""}`;
-      });
-      setBuilderLines(lines);
+      const showRows = (next: RecordRow[]) => {
+        const lines = next.flatMap((row) => {
+          const name = String(row.name || "").trim();
+          if (!name) return [];
+          const status = row.status === "building" || row.status === "paused" ? row.status : "away";
+          const id = name.toLowerCase().startsWith("claude") ? "claude" : name.toLowerCase().startsWith("grok") ? "grok" : name.toLowerCase().startsWith("astra") ? "astra" : "";
+          if (id) figures.set(id, status === "away" ? "quiet" : status);
+          return [`${name} · ${status}${row.piece ? ` · ${row.piece}` : ""}`];
+        });
+        setBuilderLines(lines);
+      };
+      showRows(rows);
       const tick = window.setInterval(() => { tideNow.current.at = opened.at(); }, 200);
       const refresh = window.setInterval(() => {
-        void loadRecord().then((next) => {
-          if (gone) return;
-          const later = recordEvents(next);
-          const stamp = Date.now();
-          setBuilderLines(roster(next).map((builder) => {
-            const current = builderNow(builder.id, later, stamp);
-            figures.set(builder.id, current.state);
-            const mark = builder.ai ? "AI" : "guest";
-            return `${builder.name} · ${mark} · ${current.state}${current.text ? ` · ${current.text}` : ""}`;
-          }));
-        });
+        void loadRecord().then((next) => { if (!gone) showRows(next); });
       }, 30000);
+      if (debug) {
+        (window as unknown as { __shore?: unknown }).__shore = {
+          stats: () => opened.stats(),
+          at: () => opened.at(),
+          goTo: (id: string) => opened.goTo(id),
+          jump: (id: string) => opened.jump(id),
+          move: (x: number, y: number) => opened.move(x, y),
+        };
+      }
       if (shot) opened.shot(shot === "phone" ? "arrival_phone" : "arrival");
       setState("ready");
       const close = opened.close.bind(opened);

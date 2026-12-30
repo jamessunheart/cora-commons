@@ -47,3 +47,13 @@ test("the shared shore holds no layout or colours of its own", () => {
   assert.equal(/position\.set|new THREE\.Mesh|\.color/.test(source), false);
   assert.equal(source.includes("onUnavailable"), true);
 });
+
+test("the village loader draws every mesh and keeps stand-ins marked", () => {
+  const village = readFileSync("src/one/village.js", "utf8");
+  const merge = readFileSync("src/one/pieceMesh.js", "utf8");
+  assert.equal(village.includes("mergePieceMeshes"), true);
+  assert.equal(village.includes("if (o.isMesh && !geo)"), false);
+  assert.equal(merge.includes("meshList"), true);
+  assert.equal(village.includes("stand-in"), true);
+  assert.equal(village.includes("privateAssets"), true);
+});

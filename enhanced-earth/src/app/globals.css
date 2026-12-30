@@ -350,6 +350,17 @@ button, input, select { font: inherit; color: inherit; }
   background: rgba(8, 7, 12, 0.78);
 }
 
+@media (max-width: 700px) {
+  .shore-hud {
+    top: auto;
+    bottom: 168px;
+    width: min(280px, calc(100vw - 24px));
+    max-height: 22vh;
+    overflow: auto;
+    padding: 8px 10px;
+  }
+}
+
 .shore-pad {
   position: absolute;
   z-index: 2;

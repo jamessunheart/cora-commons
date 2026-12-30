@@ -3,9 +3,21 @@
 //   const v = await buildVillage({ THREE, GLTFLoader, renderer, base: "/one/", phone: false, record: [] });
 //   scene.add(v.group); scene.background = v.sky; scene.fog = v.fog; each frame: v.update(seconds);
 // v.height(x,z) gives the ground. v.walk(from,dx,dz) moves someone and stops at solid things and deep water. v.cameras holds the agreed camera spots.
+import { mergePieceMeshes } from "./pieceMesh.js";
+
+const STAND_IN = new Set(["world-tree", "lodge", "shared-table", "longtail-boat", "gate", "stall", "boulders", "palm"]);
+
+/** @param {any} T @param {string} text */
+function standInLabel(T, text) {
+  const canvas = document.createElement("canvas"); canvas.width = 256; canvas.height = 64;
+  const ctx = canvas.getContext("2d"); ctx.fillStyle = "rgba(8,7,12,0.78)"; ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = "#f7f1e6"; ctx.font = "28px sans-serif"; ctx.textAlign = "center"; ctx.fillText(text, 128, 42);
+  const sprite = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(canvas), depthTest: false }));
+  sprite.scale.set(2.4, 0.6, 1); sprite.name = "stand-in-label"; return sprite;
+}
 
 /** @param {any} options @returns {Promise<any>} */
-export async function buildVillage({ THREE: T, GLTFLoader, renderer, base = "./", phone = false, record = null, data = null }) {
+export async function buildVillage({ THREE: T, GLTFLoader, renderer, base = "./", phone = false, record = null, data = null, privateAssets = "", debug = false }) {
   const S = data || await (await fetch(base + "village.scene.json")).json();
   if (!record) { try { const r = await fetch(base + "record.json"); record = r.ok ? await r.json() : []; } catch { record = []; } } // checked and waiting work, shown on the World Tree
   const C = (k) => new T.Color(S.colors[k]), G = new T.Group(), V = (x, y, z) => new T.Vector3(x, y, z);
@@ -128,20 +140,28 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
   const frond = (() => { const p = [], n = [], col = [], ix = []; for (let i = 0; i < 9; i++) { const a = i * 0.698, w = 0.17; for (let k = 0; k <= 4; k++) { const u = k / 4, R = u * 1, y = 0.75 * u - 0.72 * u * u + 0.05, ww = w * Math.sin(Math.min(1, u * 1.1 + 0.12) * 3.05); for (const s of [-1, 1]) { p.push(Math.cos(a) * R - Math.sin(a) * ww * s, y - Math.abs(ww) * 0.15, Math.sin(a) * R + Math.cos(a) * ww * s); n.push(Math.cos(a) * 0.3, 0.95, Math.sin(a) * 0.3); const v = 0.6 + 0.5 * u; col.push(v, v, v * 0.85); } if (k) { const b = (i * 5 + k) * 2; ix.push(b - 2, b - 1, b, b, b - 1, b + 1); } } } const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(p, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(n, 3)); g.setAttribute("color", new T.Float32BufferAttribute(col, 3)); g.setIndex(ix); return g; })();
   many(frond, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.8 }), S.plants.fern.map(([x, z, s, y], i) => ({ x, y: height(x, z), z, sx: s * 1.05, ry: y, c: tint(((i * 3) % 10) / 14) })));
 
-  // ---- The shared 3D pieces
-  const loader = new GLTFLoader(), named = {}, missing = [];
+  // ---- The shared 3D pieces. Draw every mesh in the GLB. Originals load from a private URL only when one is set.
+  const loader = new GLTFLoader(), named = {}, missing = [], standIns = [];
+  const privateBase = String(privateAssets || "").replace(/\/$/, "");
+  const paint = (mat) => { const list = Array.isArray(mat) ? mat : [mat]; for (const item of list) { if (!item) continue; item.metalness = 0; item.roughness = 0.9; item.side = T.DoubleSide; if (item.map) item.map.anisotropy = 4; } return mat; };
   await Promise.all(Object.entries(S.assets).map(async ([k, file]) => {
-    let g; try { g = await loader.loadAsync(base + file); } catch (e) { missing.push(k); return; }
-    let geo = null, mat = null; g.scene.updateMatrixWorld(true); g.scene.traverse((o) => { if (o.isMesh && !geo) { geo = o.geometry.clone().applyMatrix4(o.matrixWorld); mat = o.material; } });
-    geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); mat.metalness = 0; mat.roughness = 0.9; mat.side = T.DoubleSide; if (mat.map) mat.map.anisotropy = 4;
-    const put = (x, y, z, s, yaw, id) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true; m.name = id; G.add(m); return m; };
-    if (k === "palm") { const hgt = b.max.y - b.min.y; many(geo, mat, S.plants.palm.map(([x, z, s, y]) => ({ x, y: height(x, z) - 0.1, z, sx: (6.4 * s) / hgt, ry: y }))); return; }
-    if (k === "world-tree") mat.color.setRGB(1.5, 1.12, 0.8);
+    let g = null, standIn = false;
+    if (privateBase && STAND_IN.has(k)) {
+      try { g = await loader.loadAsync(privateBase + "/" + file.split("/").pop()); } catch { g = null; }
+    }
+    if (!g) { try { g = await loader.loadAsync(base + file); standIn = STAND_IN.has(k); } catch (e) { missing.push(k); return; } }
+    const piece = mergePieceMeshes(T, g.scene); if (!piece) { missing.push(k); return; }
+    const geo = piece.geometry, mat = paint(piece.material);
+    geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+    const put = (x, y, z, s, yaw, id) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true; m.name = id; G.add(m); if (debug && standIn) { const tag = standInLabel(T, "stand-in"); tag.position.set(x, y + Math.max(1.2, (b.max.y - b.min.y) * s + 0.4), z); G.add(tag); } return m; };
+    if (standIn) standIns.push(k);
+    if (k === "palm") { const hgt = b.max.y - b.min.y; many(geo, mat, S.plants.palm.map(([x, z, s, y]) => ({ x, y: height(x, z) - 0.1, z, sx: (6.4 * s) / hgt, ry: y }))); if (debug && standIn) { const tag = standInLabel(T, "stand-in palm"); const [x, z] = S.plants.palm[0]; tag.position.set(x, height(x, z) + 6.8, z); G.add(tag); } return; }
+    if (k === "world-tree") { const list = Array.isArray(mat) ? mat : [mat]; for (const item of list) if (item && item.color) item.color.setRGB(1.5, 1.12, 0.8); }
     for (const p of S.places.filter((q) => q.asset === k)) named[p.id] = put(p.x, p.y ?? height(p.x, p.z) - (k === "boulders" ? 0.5 : k === "world-tree" ? 0.25 : 0.06), p.z, p.scale, p.yaw, p.id);
   }));
 
   return {
-    group: G, data: S, height, shoreDist: (x, z) => look(D, x, z), fog: new T.Fog(fogC, S.light.fog_near, S.light.fog_far), sky: fogC, cameras: S.cameras, named, missing, marks, record,
+    group: G, data: S, height, shoreDist: (x, z) => look(D, x, z), fog: new T.Fog(fogC, S.light.fog_near, S.light.fog_far), sky: fogC, cameras: S.cameras, named, missing, standIns, marks, record,
     walk(p, dx, dz) { let x = p.x + dx, z = p.z + dz; for (const [a, b, r] of solids) { const q = Math.hypot(x - a, z - b), R = r + 0.35; if (q < R && q > 1e-4) { x = a + ((x - a) / q) * R; z = b + ((z - b) / q) * R; } } if (look(D, x, z) < -0.7 || height(x, z) > 3 || x < -30 || x > 40 || z > 24) return p; return { x, z }; },
     update(t) { time.value = t; const f = 0.85 + Math.sin(t * 11) * 0.08 + Math.sin(t * 23) * 0.07; fireL.intensity = 14 * f; fireG.scale.setScalar(4 * f); for (const k of ["longtail-1", "longtail-2"]) { const b = named["koh-phangan/" + k]; if (b) { b.position.y = 0.1 + Math.sin(t * 0.9 + b.position.x) * 0.04; b.rotation.z = Math.sin(t * 0.7 + b.position.z) * 0.02; } } },
   };
