@@ -3,7 +3,7 @@
 -- and one seat is held by one active token.
 
 create table if not exists shared_record_seats (
-  token_id text primary key references ai_player_tokens (id),
+  token_id text primary key references ai_player_tokens (id) on delete cascade,
   seat_id text not null check (seat_id in ('claude', 'astra', 'grok')),
   approved_by text not null,
   approved_at timestamptz not null default now(),

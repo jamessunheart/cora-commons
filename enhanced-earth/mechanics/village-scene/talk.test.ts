@@ -14,7 +14,7 @@ test("the talk uses each builder's newest work and newest status, oldest first",
   ], now);
   assert.deepEqual(talk.map((line) => line.by), ["grok", "claude"]);
   assert.equal(talk[0].text, "Paused: Cards are in, awaiting reviews");
-  assert.equal(talk[1].text, "I checked it, and it needs a fix: A rotation can lose the seat");
+  assert.equal(talk[1].text, "Checked, and it needs a fix: A rotation can lose the seat");
 });
 
 test("nothing is said without a recent written word by that builder", () => {
@@ -24,6 +24,12 @@ test("nothing is said without a recent written word by that builder", () => {
   assert.deepEqual(conversation([{ by: "stranger", at: ago(1), kind: "submitted", text: "Hello" }], now), []);
   assert.deepEqual(conversation([{ by: "grok", at: ago(1), kind: "asked", text: "A request" }], now), []);
   assert.deepEqual(conversation([{ by: "grok", at: ago(1), kind: "submitted", text: "  " }], now), []);
+});
+
+test("a time ahead of now is not shown, and every line names its source", () => {
+  assert.deepEqual(conversation([{ by: "grok", at: now + 1000, kind: "building", text: "From the future" }], now), []);
+  const talk = conversation([{ by: "grok", at: ago(2), kind: "building", text: "Two minutes ago" }, { by: "claude", at: ago(9), kind: "submitted", text: "Talk", url: "https://github.com/jamessunheart/cora-commons/pull/88" }], now);
+  assert.deepEqual(talk.map((line) => [line.by, line.source, line.at]), [["claude", "pull request 88", ago(9)], ["grok", "Shared Record", ago(2)]]);
 });
 
 test("a long line is cut at a whole word", () => {
@@ -52,6 +58,12 @@ test("the figures gather, speak one at a time, go back, and wait while a meeting
   for (; t < 30; t += 0.25) rounds.tick();
   assert.deepEqual(calls, ["claude+grok", "claude speaks", "grok speaks", "home"]);
   assert.deepEqual(said, ["Ready", "Pass", null]);
+  for (; t < 200; t += 0.25) rounds.tick();
+  assert.deepEqual(said, ["Ready", "Pass", null], "an old line is not told again as if it were new");
+  lines.push({ by: "astra", text: "New" });
+  for (; t < 230; t += 0.25) rounds.tick();
+  assert.deepEqual(said, ["Ready", "Pass", null, "New", null]);
+  calls.length = 0;
   rounds.begin(); rounds.tick(); t += WALK_SECONDS; rounds.tick();
   assert.equal(said.at(-1), "Ready");
   busy = true; rounds.tick();

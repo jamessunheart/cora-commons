@@ -1294,6 +1294,7 @@ export async function deleteMember(owner: string) {
   );
   for (const token of tokens) {
     await sql(`update ai_player_tokens set revoked_at = coalesce(revoked_at, now()) where id = $1`, [token.id]);
+    await sql(`delete from shared_record_seats where token_id = $1`, [token.id]);
     await sql(`delete from ai_action_log where token_id = $1`, [token.id]);
     await sql(`delete from ai_rate_windows where token_id = $1`, [token.id]);
     await sql(`delete from player_history where owner_key = $1`, [token.owner_key]);

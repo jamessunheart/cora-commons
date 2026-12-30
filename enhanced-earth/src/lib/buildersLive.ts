@@ -12,7 +12,7 @@ import {
   publicText,
 } from "./buildersLiveRules";
 import { publicTalkAuthor, viewerIsSignedOut } from "./reviewRules";
-import { pullEvent, reviewEvent, type VillageEvent } from "./villageTalk";
+import { freshAnswer, pullEvent, reviewEvent, unread, type VillageEvent } from "./villageTalk";
 
 export type LiveBuilder = {
   id: string;
@@ -80,10 +80,11 @@ function githubHeaders(etag?: string | null): HeadersInit {
   return headers;
 }
 
-async function githubGet(path: string): Promise<unknown> {
+async function githubGet(path: string, seen?: { fresh: boolean }): Promise<unknown> {
   const key = path;
   const cached = await sql<CacheRow>(`select etag, body, fetched_at from builders_live_cache where cache_key = $1`, [key]);
   const response = await fetch(`https://api.github.com${path}`, { headers: githubHeaders(cached[0]?.etag) });
+  if (seen) seen.fresh = freshAnswer(response.status);
   if (response.status === 304 && cached[0]) return JSON.parse(cached[0].body) as unknown;
   if (response.status === 403 || response.status === 429) {
     if (cached[0]) return JSON.parse(cached[0].body) as unknown;
@@ -170,7 +171,10 @@ async function refreshBuildersLive(): Promise<BuildersLiveSnapshot> {
     memory.buildersLiveAt = Date.now();
     return snap;
   } catch {
-    if (cached[0]) return JSON.parse(cached[0].body) as BuildersLiveSnapshot;
+    if (cached[0]) {
+      const old = JSON.parse(cached[0].body) as BuildersLiveSnapshot;
+      return { ...old, village: unread(old.village ?? []) };
+    }
     return emptySnapshot("GitHub is resting. The last public build view will return when the poll succeeds.");
   }
 }
@@ -223,7 +227,8 @@ async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
     seenIssues.add(number);
     return true;
   });
-  const pulls = asList(await githubGet(`/repos/${COMMONS_REPO}/pulls?state=all&per_page=30`));
+  const pullsSeen = { fresh: false };
+  const pulls = asList(await githubGet(`/repos/${COMMONS_REPO}/pulls?state=all&per_page=30`, pullsSeen));
   const builders = new Map<string, LiveBuilder>();
   for (const home of BUILDER_HOMES) {
     builders.set(home.id, {
@@ -339,7 +344,9 @@ async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
           at: text((commit.commit as { author?: { date?: unknown } } | undefined)?.author?.date) || new Date().toISOString(),
         });
       }
-      const reviews = asList(await githubGet(`/repos/${COMMONS_REPO}/pulls/${number}/reviews?per_page=5`));
+      const reviewsSeen = { fresh: false };
+      const reviews = asList(await githubGet(`/repos/${COMMONS_REPO}/pulls/${number}/reviews?per_page=100`, reviewsSeen));
+      if (opened) opened.read = pullsSeen.fresh && reviewsSeen.fresh;
       for (const review of reviews) {
         const said = reviewEvent(pull, review);
         if (said) village.push(said);
@@ -433,7 +440,7 @@ async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
     feed: feed.slice(0, 24),
     history: feed.slice(0, 80),
     beams: beams.slice(0, 12),
-    village: village.sort((a, b) => b.at - a.at).slice(0, 12),
+    village: village.sort((a, b) => b.at - a.at).slice(0, 40),
     memories,
     talk: {},
     note: "Public GitHub activity only. No emails.",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agreeCharter } from "./world.ts";
+import { agreeCharter, deleteMember } from "./world.ts";
 import { issueAiToken, revokeAiToken } from "./aiPlayers.ts";
 import { sql } from "./db.ts";
 import {
@@ -65,6 +65,33 @@ test("revoke and rotate remove the seat", async () => {
   assert.equal(await seatForActiveToken(replacement.id), "astra");
   await revokeAiToken(owner, replacement.id);
   assert.equal(await seatForActiveToken(replacement.id), null);
+});
+
+test("a rotation that cannot finish leaves the old seat and token as they were", async () => {
+  await clearOwnerTokens();
+  const first = await issueAiToken(owner, "Claude");
+  const second = await issueAiToken(owner, "Astra helper");
+  await grantSharedRecordSeat(owner, first.id, "claude");
+  await grantSharedRecordSeat(owner, second.id, "astra");
+  await assert.rejects(() => rotateSharedRecordSeat(owner, first.id, second.id), /seat_taken/);
+  await assert.rejects(() => rotateSharedRecordSeat(owner, first.id, first.id), /invalid_choice/);
+  await assert.rejects(() => rotateSharedRecordSeat(owner, first.id, "tok_missing"), /invalid_choice/);
+  assert.equal(await seatForActiveToken(first.id), "claude");
+  assert.equal(await seatForActiveToken(second.id), "astra");
+  await revokeAiToken(owner, first.id);
+  await revokeAiToken(owner, second.id);
+});
+
+test("a member whose AI ever held a seat can still leave the world", async () => {
+  await clearOwnerTokens();
+  const leaver = await member("seat-leaver");
+  const token = await issueAiToken(leaver, "Helper");
+  await grantSharedRecordSeat(owner, token.id, "grok");
+  await revokeAiToken(leaver, token.id);
+  await deleteMember(leaver);
+  const left = await sql<{ left_world: boolean }>(`select left_world from player_state where owner_key = $1`, [leaver]);
+  assert.equal(left[0]?.left_world, true);
+  assert.equal((await sql(`select 1 as one from shared_record_seats where token_id = $1`, [token.id])).length, 0);
 });
 
 test("a guest AI named Claude has no seat", async () => {

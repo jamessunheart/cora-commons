@@ -48,23 +48,26 @@ export function forumPosts(markdown, year = new Date().getFullYear()) {
   return out;
 }
 
+/** Whose piece a Receipt is, from its start: "grok-shore-1" is Grok's. Work James gave out ("ask-grok-1") belongs to whoever hands it in. */
+const madeBy = (receipt) => (String(receipt || "").match(/^(claude|grok|astra)-/) || [])[1] || null;
+
 /** Turns Shared Record rows into events. A row someone else recorded is news, but it doesn't show that the builder was here. */
 export function recordEvents(rows) {
   const list = (Array.isArray(rows) ? rows : []).filter((r) => r && r.Added && r.Kind && whoRow(r));
   const finished = new Set(list.filter((r) => r.Kind === "submitted").map((r) => r.Receipt));
-  return list.filter((r) => !(r.Kind === "claimed" && finished.has(r.Receipt))).map((r) => ({ by: whoRow(r), at: Date.parse(r.Added), kind: r.Kind, verdict: r.Verdict || "", text: String(r.Event || ""), own: !r["Recorded by"] || who(r["Recorded by"]) === who(r.By), key: r.url || r.Kind + r.Added + r.Event })).filter((e) => Number.isFinite(e.at));
+  return list.filter((r) => !(r.Kind === "claimed" && finished.has(r.Receipt))).map((r) => ({ by: whoRow(r), at: Date.parse(r.Added), kind: r.Kind, verdict: r.Verdict || "", text: String(r.Event || ""), piece: String(r.Receipt || ""), about: madeBy(r.Receipt), title: String(r.Piece || ""), url: String(r.url || ""), own: !r["Recorded by"] || who(r["Recorded by"]) === who(r.By), key: r.url || r.Kind + r.Added + r.Event })).filter((e) => Number.isFinite(e.at));
 }
 
-const byTime = (a, b) => b.at - a.at;
+const byTime = (a, b) => b.at - a.at; // a time ahead of now is never trusted, so it can not keep someone "building"
 /** What is true about one builder now: { state: "building" | "paused" | "quiet", text, at }. */
 export function builderNow(id, events, now) {
-  const mine = events.filter((e) => e.by === id && e.own).map((e) => ({ ...e, at: Math.min(e.at, now) })).sort(byTime);
+  const mine = events.filter((e) => e.by === id && e.own && e.at <= now).sort(byTime);
   const live = mine.find((e) => e.kind === "building" || e.kind === "paused"), last = mine.find((e) => e.kind !== "building" && e.kind !== "paused");
   if (live && live.kind === "building" && now - live.at < FRESH_MINUTES * 60000) return { state: "building", text: live.text, at: live.at };
   if (live && live.kind === "paused" && !(last && last.at > live.at)) return { state: "paused", text: live.text, at: live.at };
   const seen = mine[0]; return { state: "quiet", text: seen ? seen.text : "", at: seen ? seen.at : null };
 }
-export function latest(events, now, count = 14) { return events.map((e) => ({ ...e, at: Math.min(e.at, now) })).sort(byTime).slice(0, count); }
+export function latest(events, now, count = 14) { return events.filter((e) => e.at <= now).sort(byTime).slice(0, count); }
 export function ago(at, now) { const m = Math.max(0, Math.floor((now - at) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; }
 export function newsWord(e) { return { building: "started building", paused: "paused", joined: "took a seat", asked: "asked for", claimed: "took this on", submitted: "finished, waiting for a check", reviewed: e.verdict === "fix" ? "checked it and asked for a fix" : "checked it: pass", withdrawn: "took this back", revoked: "removed this", post: "wrote" }[e.kind] || e.kind; }
 

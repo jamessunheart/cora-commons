@@ -1,4 +1,4 @@
-import { sql } from "./db";
+import { sql, withTransaction } from "./db";
 import { claimedOwnerKey } from "./ownerClaim";
 import { accountSub, configuredOwnerSub } from "./worldControlRules";
 
@@ -66,14 +66,33 @@ export async function revokeSharedRecordSeat(tokenId: string): Promise<void> {
 /** Rotate a seat onto a new active token. The old mapping is revoked with the old token. */
 export async function rotateSharedRecordSeat(approver: string, fromTokenId: string, toTokenId: string): Promise<void> {
   await requireOwner(approver);
-  const current = await sql<{ seat_id: string }>(
-    `select seat_id from shared_record_seats where token_id = $1 and revoked_at is null`,
-    [fromTokenId],
-  );
-  if (!current[0] || !(await activeToken(toTokenId))) throw new Error("invalid_choice");
-  await revokeSharedRecordSeat(fromTokenId);
-  await sql(`update ai_player_tokens set revoked_at = now() where id = $1 and revoked_at is null`, [fromTokenId]);
-  await grantSharedRecordSeat(approver, toTokenId, current[0].seat_id);
+  if (fromTokenId === toTokenId) throw new Error("invalid_choice");
+  // All or nothing: if the new token cannot take the seat, the old token and its seat stay as they were.
+  await withTransaction(async (query) => {
+    const current = await query<{ seat_id: string }>(
+      `select seat_id from shared_record_seats where token_id = $1 and revoked_at is null for update`,
+      [fromTokenId],
+    );
+    const next = await query<{ id: string }>(
+      `select id from ai_player_tokens where id = $1 and revoked_at is null for update`,
+      [toTokenId],
+    );
+    if (!current[0] || !next[0]) throw new Error("invalid_choice");
+    const held = await query<{ token_id: string }>(
+      `select token_id from shared_record_seats where token_id = $1 and revoked_at is null`,
+      [toTokenId],
+    );
+    if (held[0]) throw new Error("seat_taken");
+    await query(`update shared_record_seats set revoked_at = now() where token_id = $1`, [fromTokenId]);
+    await query(`update ai_player_tokens set revoked_at = now() where id = $1 and revoked_at is null`, [fromTokenId]);
+    await query(
+      `insert into shared_record_seats (token_id, seat_id, approved_by, approved_at, revoked_at)
+       values ($1, $2, $3, now(), null)
+       on conflict (token_id) do update
+         set seat_id = excluded.seat_id, approved_by = excluded.approved_by, approved_at = now(), revoked_at = null`,
+      [toTokenId, current[0].seat_id, approver],
+    );
+  });
 }
 
 export async function seatForActiveToken(tokenId: string): Promise<SharedRecordSeatId | null> {

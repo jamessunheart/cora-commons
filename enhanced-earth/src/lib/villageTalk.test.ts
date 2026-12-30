@@ -41,5 +41,5 @@ test("pull requests, reviews and seats make one talk", () => {
   const now = Date.parse("2026-12-30T13:00:00Z");
   const talk = conversation([pullEvent(pull())!, reviewEvent(pull(), review("Review by Grok: pass. Seen on a phone."))!, ...seatEvents([
     { seat: "astra", status: "building", piece: "The film", time: "2026-12-30T12:55:00Z" }, { seat: null, status: "building", piece: "Not a seat", time: "2026-12-30T12:55:00Z" }])], now);
-  assert.deepEqual(talk.map((line) => `${line.by}: ${line.text}`), ["claude: Ready for someone to check: The builders talk", "grok: I checked it, and it passes: Seen on a phone.", "astra: Building now: The film"]);
+  assert.deepEqual(talk.map((line) => `${line.by}: ${line.text}`), ["claude: Ready for someone to check: The builders talk", "grok: Checked, and it passes: Seen on a phone.", "astra: Building now: The film"]);
 });

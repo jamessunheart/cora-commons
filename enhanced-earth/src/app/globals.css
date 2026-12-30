@@ -331,6 +331,11 @@ button, input, select { font: inherit; color: inherit; }
   transform: translate(-50%, calc(-100% - 3px));
 }
 
+/* In the shared village a name can be read on a phone, and tapping it walks you there. */
+.shore[data-shared-scene] .shore-label { padding: 3px 10px; background: rgba(8, 7, 12, 0.74); font-size: 13px; line-height: 18px; }
+.shore[data-shared-scene] .shore-label[data-going] { background: #ffe08a; color: #12302f; }
+.shore-hud .shore-hint { margin: 6px 0 0; color: #ffe08a; }
+
 .shore-canvas,
 .shore-canvas canvas {
   position: absolute;
@@ -372,6 +377,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .shore-say p { margin: 0; overflow-wrap: anywhere; }
 .shore-say-who { font-size: 13px; font-weight: 700; color: #4b605c; }
+.shore-say-from { font-size: 12px; color: #4b605c; }
+.shore-say a { pointer-events: auto; color: #0b5a62; text-decoration: underline; }
 
 /* Who you are standing with, and what they last said they are making. */
 .shore-builder {
@@ -397,6 +404,12 @@ button, input, select { font: inherit; color: inherit; }
 .shore-builder p + p { margin-top: 3px; }
 .shore-builder-tag { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: rgba(247, 241, 230, 0.16); font-size: 12px; }
 .shore-builder-when { font-size: 12px; opacity: 0.8; }
+.shore-builder .shore-builder-check { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(247, 241, 230, 0.2); font-size: 14px; line-height: 1.4; }
+.shore-builder-check a { color: #ffe08a; text-decoration: underline; }
+.shore-builder-check strong { margin-right: 4px; padding: 1px 8px; border-radius: 999px; background: #d9d2c3; color: #12302f; white-space: nowrap; }
+.shore-builder-check[data-check="pass"] strong { background: #9fe0a8; }
+.shore-builder-check[data-check="fix"] strong { background: #ffc48a; }
+.shore-builder-check[data-check="changed"] strong { background: #ffe08a; }
 
 /* On a phone the guide's words sit at the top, whole, and only Back stays beside the walking buttons. */
 @media (max-width: 700px) {
