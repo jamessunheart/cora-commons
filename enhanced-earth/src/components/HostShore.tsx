@@ -142,6 +142,7 @@ export function HostShore({
   tideLine,
   sharedScene,
   shot,
+  frameFire = false,
   onClose,
 }: {
   worldTree: boolean;
@@ -154,6 +155,7 @@ export function HostShore({
   tideLine: boolean;
   sharedScene: boolean;
   shot: "desktop" | "phone" | null;
+  frameFire?: boolean;
   onClose: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -169,6 +171,8 @@ export function HostShore({
   const [tide, setTide] = useState(newTide);
   const tideNow = useRef({ on: tideLine, state: tide });
   tideNow.current.on = tideLine;
+  const frameFireRef = useRef(frameFire);
+  frameFireRef.current = frameFire;
   const tideDo = useRef((event: TideEvent) => {
     const next = tideStep(tideNow.current.state, event);
     if (next === tideNow.current.state) return;
@@ -1084,10 +1088,11 @@ export function HostShore({
         restAnchor.position.set(sx, 1.45, sz);
       }
 
-      if (shot && preset) {
-        camera.fov = preset.fov;
-        camera.position.set(preset.position[0], preset.position[1], preset.position[2]);
-        camera.lookAt(preset.target[0], preset.target[1], preset.target[2]);
+      const framed = shot && preset ? preset : frameFireRef.current ? SHORE_CAMERAS[mobile ? "phone" : "desktop"] : null;
+      if (framed) {
+        camera.fov = framed.fov;
+        camera.position.set(framed.position[0], framed.position[1], framed.position[2]);
+        camera.lookAt(framed.target[0], framed.target[1], framed.target[2]);
         camera.updateProjectionMatrix();
       } else {
         const viewW = root?.clientWidth || 1;
@@ -1167,7 +1172,7 @@ export function HostShore({
     <section className="shore" aria-label="Koh Phangan shore" data-shore-ready={ready ? "1" : "0"}>
       <div ref={hostRef} className="shore-canvas" />
       <div ref={labelRef} className="shore-labels" />
-      {!shot && (
+      {!shot && !frameFire && (
         <div className="shore-hud">
           <p className="eyebrow">Koh Phangan shore</p>
           <p>{tideLine ? tideText(tide) : LIT_PATH_SENTENCE}</p>
@@ -1187,10 +1192,10 @@ export function HostShore({
           <button type="button" className="choice" onClick={onClose}>Back to the globe</button>
         </div>
       )}
-      {!shot && worldTree && ready && treeAt === null && (
+      {!shot && !frameFire && worldTree && ready && treeAt === null && (
         <button type="button" className="choice shore-tree-open" onClick={() => setTreeAt(0)}>Visit the World Tree</button>
       )}
-      {!shot && worldTree && treeAt !== null && (
+      {!shot && !frameFire && worldTree && treeAt !== null && (
         <div className="shore-tree" role="dialog" aria-label="The World Tree">
           <p className="eyebrow">World Tree · {treeCount(TREE_ITEMS)}</p>
           {TREE_ITEMS[treeAt] ? (
@@ -1206,7 +1211,7 @@ export function HostShore({
           </div>
         </div>
       )}
-      {!shot && treeAt === null && (
+      {!shot && !frameFire && treeAt === null && (
         <div className="shore-pad" aria-label="Walk">
           <button type="button" onPointerDown={() => hold(0, -1)} onPointerUp={() => hold(0, 0)} onPointerCancel={() => hold(0, 0)}>Ahead</button>
           <button type="button" onPointerDown={() => hold(-1, 0)} onPointerUp={() => hold(0, 0)} onPointerCancel={() => hold(0, 0)}>Left</button>

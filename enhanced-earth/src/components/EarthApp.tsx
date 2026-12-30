@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { sharedSceneOn } from "../../mechanics/shared-scene/index.ts";
 import { worldTreeOn } from "../../mechanics/world-tree/index.ts";
@@ -15,6 +15,8 @@ import { setAmbientOn } from "@/lib/ambient";
 import { JOY_KINDS } from "@/lib/joyRules";
 import { readAgreement, saveAgreement } from "@/lib/agreement";
 import { cleanBuilderInvite } from "@/lib/firstPathRules";
+import { PUBLIC_BUILDER_WORK, builderNowLine, inviteEntry, inviteLink, latestBuilderWork, type InviteStage } from "@/lib/buildInvite";
+import { publicQuestPlace } from "@/lib/questRules";
 import type { WorldSnapshot } from "@/lib/types";
 
 const FoundersGallery = dynamic(() => import("@/components/FoundersGallery").then((mod) => mod.FoundersGallery), { ssr: false });
@@ -24,6 +26,7 @@ const GlobeCanvas = dynamic(() => import("@/components/GlobeCanvas").then((mod) 
   loading: () => <div className="globe-poster" aria-hidden="true" />,
 });
 const HostShore = dynamic(() => import("@/components/HostShore").then((mod) => mod.HostShore), { ssr: false });
+const InviteArrival = dynamic(() => import("@/components/InviteArrival").then((mod) => mod.InviteArrival), { ssr: false });
 const HostQr = dynamic(() => import("@/components/HostQr").then((mod) => mod.HostQr), { ssr: false });
 const FirstPath = dynamic(() => import("@/components/FirstPath").then((mod) => mod.FirstPath), { ssr: false });
 
@@ -71,6 +74,10 @@ export function EarthApp() {
   const [showBuilders, setShowBuilders] = useState(false);
   const [showQuests, setShowQuests] = useState(false);
   const [showLitPath, setShowLitPath] = useState(false);
+  const [inviteActive, setInviteActive] = useState(false);
+  const [inviteName, setInviteName] = useState<string | null>(null);
+  const [inviteStage, setInviteStage] = useState<InviteStage | null>(null);
+  const [shareNote, setShareNote] = useState("");
   const [shoreOpen, setShoreOpen] = useState(false);
   const [shoreShot, setShoreShot] = useState<"desktop" | "phone" | null>(null);
   const [previewShore, setPreviewShore] = useState(false);
@@ -180,7 +187,18 @@ export function EarthApp() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const entry = inviteEntry(window.location.pathname, window.location.search);
     const code = params.get("invite");
+    if (entry.active) {
+      setInviteActive(true);
+      setPathSkipped(true);
+      setPathGate("hide");
+      setPanelOpen(false);
+      void fetch(`/api/invite?code=${encodeURIComponent(code ?? "")}`)
+        .then((response) => response.json())
+        .then((view: { inviterName?: string | null }) => setInviteName(view.inviterName ?? null))
+        .catch(() => undefined);
+    }
     if (code) {
       setInviteCode(code);
       window.localStorage.setItem("enhanced-earth-invite", code);
@@ -371,7 +389,18 @@ export function EarthApp() {
     }
   }
 
-  const showFirstPath = Boolean(pathGate === "show" && !pathSkipped && !world?.avatar && !world?.firstPathDone);
+  const showFirstPath = Boolean(!inviteActive && pathGate === "show" && !pathSkipped && !world?.avatar && !world?.firstPathDone);
+  const inviteFraming = inviteStage === "fire" || inviteStage === "join" || inviteStage === "quest";
+  const onInviteStage = useCallback((stage: InviteStage) => {
+    setInviteStage(stage);
+    if (stage === "globe") flyTo(9.748, 99.978);
+    if (stage === "shore" || stage === "path" || stage === "fire") {
+      flyTo(LIT_PATH_CENTER.lat, LIT_PATH_CENTER.lng);
+      setShoreOpen(true);
+      setShowLitPath(false);
+    }
+    if (stage === "explore") setInviteActive(false);
+  }, []);
 
   async function skipFirstPath() {
     if (world?.signedIn || world?.guest) await act({ action: "first-path-skip" });
@@ -428,7 +457,7 @@ export function EarthApp() {
   const selectedQuest = [...(realQuests?.quests ?? []), ...(realQuests?.lit ?? [])].find((quest) => quest.id === selectedId) ?? null;
 
   return (
-    <main className={`${panelOpen ? "app panel-open" : "app"}${showFirstPath ? " first-visit" : ""}`}>
+    <main className={`${panelOpen ? "app panel-open" : "app"}${showFirstPath ? " first-visit" : ""}${inviteActive ? " invite-on" : ""}${inviteActive && (!inviteStage || inviteStage === "title") ? " invite-landing" : ""}`}>
       {!globeReady && <div className="globe-poster" aria-hidden="true" />}
       <GlobeCanvas
         onReady={() => setGlobeReady(true)}
@@ -561,11 +590,11 @@ export function EarthApp() {
         }}
       />
 
-      <p className="world-pulse" aria-live="polite">
+      <p className="world-pulse" aria-live="polite" hidden={inviteActive}>
         {worldPulseLine(world)}
       </p>
 
-      <header className="topbar">
+      {!inviteActive && <header className="topbar">
         <div>
           <p className="eyebrow">The shared game</p>
           <h1>One World</h1>
@@ -645,10 +674,36 @@ export function EarthApp() {
           <button type="button" className="pill-button" onClick={() => setOptimize((value) => !value)}>
             {optimize ? "Hide optimization" : "Optimization view"}
           </button>
+          {(world?.signedIn || world?.legendName) && (
+            <button
+              type="button"
+              className="pill-button"
+              onClick={() => {
+                void fetch("/api/invite", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ action: "create" }),
+                })
+                  .then((response) => response.json())
+                  .then(async (data: { code?: string; error?: string }) => {
+                    if (!data.code) {
+                      setShareNote(data.error || "Could not make an invite link.");
+                      return;
+                    }
+                    const link = inviteLink(window.location.origin, data.code);
+                    await navigator.clipboard.writeText(link).catch(() => undefined);
+                    setShareNote(link);
+                  });
+              }}
+            >
+              Share invite
+            </button>
+          )}
+          {shareNote && <p className="fine">{shareNote}</p>}
         </div>
-      </header>
+      </header>}
 
-      <div className="meters">
+      <div className="meters" hidden={inviteActive}>
         <Meter label="World sustainability" value={world?.sustainability.ratio ?? 1} note={world?.sustainability.sustainable ? "Earning covers upkeep" : "Upkeep is ahead"} />
         <Meter
           label="ONE Mentor sustainability"
@@ -657,7 +712,7 @@ export function EarthApp() {
         />
       </div>
 
-      {!showFirstPath && !showLitPath && (
+      {!inviteActive && !showFirstPath && !showLitPath && (
         <aside className="lit-path-invite">
           <p>{LIT_PATH_SENTENCE}</p>
           <button
@@ -724,6 +779,7 @@ export function EarthApp() {
           soundOn={soundOn}
           tideLine={tideLineOn(world?.builders?.flags ?? {})}
           shot={shoreShot}
+          frameFire={inviteFraming}
           onClose={() => {
             setShoreOpen(false);
             setShoreShot(null);
@@ -731,7 +787,7 @@ export function EarthApp() {
         />
       )}
 
-      <p className="layer-note">
+      <p className="layer-note" hidden={inviteActive}>
         {layer === "classic"
           ? "Classic Earth is real life, as it is now."
           : layer === "etheric"
@@ -906,7 +962,7 @@ export function EarthApp() {
         </aside>
       )}
 
-      {!panelOpen && !showFirstPath && (
+      {!inviteActive && !panelOpen && !showFirstPath && (
         <button type="button" className="panel-fab" onClick={() => setPanelOpen(true)}>
           {live ? live.name : "Enter the path"}
         </button>
@@ -2243,6 +2299,40 @@ export function EarthApp() {
             <p className="fine">Screen time earns nothing. The longer unbroken count lets your light reach farther.</p>
           </div>
         </div>
+      )}
+
+      {inviteActive && (
+        <InviteArrival
+          inviterName={inviteName}
+          builders={(buildersLive?.builders ?? []).map((builder) => {
+            const latest = latestBuilderWork(builder.id, [...PUBLIC_BUILDER_WORK, ...(buildersLive?.feed ?? []), ...(buildersLive?.history ?? [])]);
+            const name = builder.id === "chatgpt" ? "Astra (ChatGPT)" : builder.name;
+            return { id: builder.id, name, line: builderNowLine(name, latest?.summary ?? null, latest?.at ?? null) };
+          })}
+          quests={(realQuests?.quests ?? []).filter((quest) => quest.open).map((quest) => ({ id: quest.id, title: quest.title, url: quest.url, place: publicQuestPlace(quest.place) }))}
+          busy={busy}
+          onStage={onInviteStage}
+          onAgreeAndName={async (legendName) => {
+            if (!world?.agreedAt) {
+              const agreed = await act({ action: "agree" });
+              if (!agreed) return false;
+            }
+            const named = await act({ action: "name-legend", legendName });
+            return Boolean(named?.legendName);
+          }}
+          onJoinReceipt={async () => {
+            if (!inviteCode) return;
+            await fetch("/api/invite", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ action: "join", code: inviteCode }),
+            }).catch(() => undefined);
+          }}
+          onExplore={() => {
+            setInviteActive(false);
+            setShoreOpen(true);
+          }}
+        />
       )}
 
       {showFirstPath && (
