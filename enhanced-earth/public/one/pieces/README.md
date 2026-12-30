@@ -14,4 +14,4 @@ Claude's eight original GLBs were not in the handoff. Until his git binary patch
 | `tree.glb` | stand-in `public/koh/palm.glb` | `one-world-tree-trunk.glb` missing |
 | `sign.glb` | generated with `scripts/make-one-sign.py` and Chonburi | generated, not an attached GLB |
 
-The shared loader draws only the first mesh of each GLB. These stand-ins are the small shore models already in the repo. They are not Claude's pieces.
+The shared loader draws only the first mesh of each GLB, and it reads uncompressed meshes. The shore copies above use Draco, so each stand-in was decoded before it was placed here. These files are not Claude's pieces.
