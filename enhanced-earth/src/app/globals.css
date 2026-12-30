@@ -351,6 +351,27 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .shore-back-short { display: none; }
+.shore-hud .shore-back { margin-top: 8px; }
+
+/* A builder speaking at the fire: their own written words, and when they wrote them. */
+.shore-say {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100% - 24px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: #fffdf4;
+  color: #12302f;
+  font-size: 15px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.shore-say p { margin: 0; overflow-wrap: anywhere; }
+.shore-say-who { font-size: 13px; font-weight: 700; color: #4b605c; }
 
 /* Who you are standing with, and what they last said they are making. */
 .shore-builder {
@@ -377,56 +398,41 @@ button, input, select { font: inherit; color: inherit; }
 .shore-builder-tag { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: rgba(247, 241, 230, 0.16); font-size: 12px; }
 .shore-builder-when { font-size: 12px; opacity: 0.8; }
 
+/* On a phone the guide's words sit at the top, whole, and only Back stays beside the walking buttons. */
 @media (max-width: 700px) {
   .shore-hud {
-    top: auto;
+    right: 12px;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    box-sizing: border-box;
+    max-height: 32vh;
+    margin: 0 auto;
+    padding: 8px 14px;
+    overflow: auto;
+    text-align: center;
+  }
+  .shore-hud .eyebrow { margin: 0 0 2px; font-size: 11px; }
+  .shore-hud ul.fine { display: none; }
+  .shore-hud > p:not(.eyebrow) { margin: 0; font-size: 15px; line-height: 1.35; }
+  .shore-hud p + p { margin-top: 6px; }
+  .shore-hud p .choice { margin: 6px 4px 0; padding: 10px 12px; }
+  .shore-hud .shore-back {
+    position: fixed;
     left: 12px;
-    right: 234px;
     bottom: 16px;
-    width: auto;
-    height: 44px;
-    max-height: 44px;
-    overflow: hidden;
-    padding: 0 8px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 16px;
     border-radius: 14px;
+    background: rgba(8, 7, 12, 0.72);
   }
-  .shore-hud .eyebrow,
-  .shore-hud ul,
-  .shore-hud .fine {
-    display: none;
-  }
-  .shore-hud > p:not(:has(.choice)) {
-    margin: 0;
-    min-width: 0;
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 13px;
-    line-height: 1.2;
-  }
-  .shore-hud .choice {
-    flex: none;
-    margin: 0;
-    padding: 6px 8px;
-    font-size: 12px;
-    white-space: nowrap;
-  }
+  .shore:has(.shore-hud) .shore-tree-open { bottom: 70px; }
   .shore-back-full { display: none; }
   .shore-back-short { display: inline; }
-  .shore-hud:has(.shore-tide),
-  .shore-hud:has(p .choice),
-  .shore-hud:has(> button.choice:not(.shore-back)) {
-    height: auto;
-    max-height: 28vh;
-    flex-wrap: wrap;
-    align-content: center;
-    padding: 6px 8px;
-    overflow: auto;
-  }
+  /* Beside a builder their card takes the top. If a choice is waiting, the choice keeps the top and the card moves down. */
+  .shore:has(.shore-builder) .shore-hud:not(:has(p .choice)) > p { display: none; }
+  .shore:has(.shore-builder) .shore-hud:not(:has(p .choice)) { padding: 0; background: none; }
+  .shore:has(.shore-hud p .choice) .shore-builder { top: auto; bottom: 132px; }
 }
 
 .shore-pad {
