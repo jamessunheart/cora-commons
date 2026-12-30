@@ -12,6 +12,7 @@ import {
   publicText,
 } from "./buildersLiveRules";
 import { publicTalkAuthor, viewerIsSignedOut } from "./reviewRules";
+import { pullEvent, reviewEvent, type VillageEvent } from "./villageTalk";
 
 export type LiveBuilder = {
   id: string;
@@ -54,6 +55,8 @@ export type BuildersLiveSnapshot = {
   feed: LiveFeedItem[];
   history: LiveFeedItem[];
   beams: LiveBeam[];
+  /** What the builders said to each other in pull requests and reviews, for the village. */
+  village?: VillageEvent[];
   memories: { builderId: string; branch: string; memory: string; journal: string }[];
   talk: Record<string, { id: string; author: string; body: string; at: string; url: string | null; mine: boolean }[]>;
   note: string;
@@ -239,6 +242,7 @@ async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
   const feed: LiveFeedItem[] = [];
   const beams: LiveBeam[] = [];
   const structures: BuildersLiveSnapshot["structures"] = [];
+  const village: VillageEvent[] = [];
 
   for (const issue of issues) {
     if (issue.pull_request) continue;
@@ -271,6 +275,8 @@ async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
   for (const pull of pulls) {
     const branch = pull.head && typeof pull.head === "object" ? text((pull.head as { ref?: unknown }).ref) : "";
     if (!branch.startsWith("ai/") && !text(pull.body).toLowerCase().includes("built by:")) continue;
+    const opened = pullEvent(pull);
+    if (opened) village.push(opened);
     const name = builtBy(text(pull.body), branch);
     const id = builderId(name);
     const home = homeOf(id);
@@ -335,6 +341,8 @@ async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
       }
       const reviews = asList(await githubGet(`/repos/${COMMONS_REPO}/pulls/${number}/reviews?per_page=5`));
       for (const review of reviews) {
+        const said = reviewEvent(pull, review);
+        if (said) village.push(said);
         const reviewer = review.user && typeof review.user === "object" ? text((review.user as { login?: unknown }).login) : "Reviewer";
         const reviewerId = builderId(reviewer);
         const reviewerHome = homeOf(reviewerId);
@@ -425,6 +433,7 @@ async function pollBuildersLive(): Promise<BuildersLiveSnapshot> {
     feed: feed.slice(0, 24),
     history: feed.slice(0, 80),
     beams: beams.slice(0, 12),
+    village: village.sort((a, b) => b.at - a.at).slice(0, 12),
     memories,
     talk: {},
     note: "Public GitHub activity only. No emails.",
