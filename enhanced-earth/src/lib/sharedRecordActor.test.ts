@@ -5,9 +5,13 @@ import {
   actorMayWrite,
   bindRowToActor,
   clientSpoofsActor,
+  roleOf,
   storedActorRole,
   type SharedRecordActor,
 } from "./sharedRecordActor.ts";
+import {
+  mayAwardSharedRecordCredit,
+} from "./sharedRecordRules.ts";
 
 const builder: SharedRecordActor = {
   signedIn: true,
@@ -40,4 +44,25 @@ test("a spoofed name, id, or role in the body is rejected", () => {
   assert.equal(storedActorRole({ ...builder, role: "full_read" }), "builder");
   assert.equal(actorMayWrite(builder), true);
   assert.equal(actorMayWrite({ ...builder, displayName: null }), false);
+});
+
+test("full_read is read-only and is not given to a non-builder", () => {
+  assert.equal(roleOf({ isOwner: false, membershipLevel: "explorer", hasFullReadGrant: true }), null);
+  assert.equal(roleOf({ isOwner: false, membershipLevel: "builder", hasFullReadGrant: true }), "full_read");
+  const reader = { ...builder, role: "full_read" as const, membershipLevel: "builder", hasFullReadGrant: true };
+  assert.equal(actorMayReadFull(reader), true);
+  assert.equal(actorMayWrite(reader), true);
+  assert.equal(actorMayWrite({ ...reader, membershipLevel: "explorer", role: "full_read" }), false);
+  assert.equal(actorMayWrite({ ...reader, membershipLevel: "explorer", role: null }), false);
+  assert.equal(actorMayReadFull({ ...reader, membershipLevel: "explorer", role: null }), false);
+});
+
+test("Recorded by and Verdict stay separate from the signed-in actor", () => {
+  const bound = bindRowToActor({ "Recorded by": "Steward", Verdict: "pass", Piece: "Gate" }, builder);
+  assert.equal(bound.name, "Nia");
+  assert.equal(bound["Recorded by"], "Steward");
+  assert.equal(bound.Verdict, "pass");
+  assert.equal(mayAwardSharedRecordCredit({ independentReviewerVerified: false, reviewerId: "user:builder", makerId: "lumen" }), false);
+  assert.equal(mayAwardSharedRecordCredit({ independentReviewerVerified: true, reviewerId: "user:builder", makerId: "user:builder" }), false);
+  assert.equal(mayAwardSharedRecordCredit({ independentReviewerVerified: true, reviewerId: "user:steward", makerId: "user:builder" }), true);
 });

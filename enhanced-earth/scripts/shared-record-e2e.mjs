@@ -41,6 +41,7 @@ async function ensureDatabase() {
     ["user:steward", "steward", "Steward"],
     ["user:builder", "builder", "Nia"],
     ["user:reader", "builder", "Reader"],
+    ["user:guestread", "explorer", "Guest Reader"],
     ["user:hidden", "builder", "Hidden"],
   ];
   for (const [owner, level, name] of people) {
@@ -50,7 +51,7 @@ async function ensureDatabase() {
       [owner, level, name],
     );
   }
-  await client.query(`insert into shared_record_grants (owner_key, scope) values ('user:reader', 'full_read')`);
+  await client.query(`insert into shared_record_grants (owner_key, scope) values ('user:reader', 'full_read'), ('user:guestread', 'full_read')`);
   await client.end();
 }
 
@@ -107,6 +108,7 @@ const viewers = {
   steward: { sub: "user:steward", email: "steward@example.invalid", name: "Steward", teamId: 1, teamRole: "member" },
   builder: { sub: "user:builder", email: "builder@example.invalid", name: "Nia", teamId: 1, teamRole: "member" },
   reader: { sub: "user:reader", email: "reader@example.invalid", name: "Reader", teamId: 1, teamRole: "member" },
+  guestread: { sub: "user:guestread", email: "guestread@example.invalid", name: "Guest Reader", teamId: 1, teamRole: "member" },
   hidden: { sub: "user:hidden", email: "hidden@example.invalid", name: "Hidden", teamId: 1, teamRole: "member" },
 };
 
@@ -187,6 +189,44 @@ try {
       Added: stamp(),
     }]);
     check("a builder can append their own consented row", () => assert.equal(written.status, 200));
+    const stolenWrite = await post([{
+      id: "syn-builder-write-hidden",
+      seq: 4,
+      Consent: "yes",
+      "Builder ID": "user:hidden",
+      By: "Hidden",
+      Piece: "Stolen write",
+      Added: stamp(),
+    }]);
+    check("a builder cannot write another builder's row", () => assert.equal(stolenWrite.status, 403));
+    const other = await post([{
+      id: "syn-builder-revoke-owner",
+      seq: 4,
+      Consent: "revoked",
+      Revokes: "syn-owner-yes",
+      Piece: "Welcome gate",
+      Added: stamp(),
+    }]);
+    check("a builder cannot revoke another builder's row", () => assert.equal(other.status, 403));
+    const selfReview = await post([{
+      id: "syn-builder-self-review",
+      seq: 4,
+      Consent: "yes",
+      Piece: "Quiet bench",
+      Kind: "reviewed",
+      Verdict: "pass",
+      Added: stamp(),
+    }]);
+    check("a builder cannot review their own piece", () => assert.equal(selfReview.status, 403));
+    const selfCredit = await post([{
+      id: "syn-builder-self-credit",
+      seq: 4,
+      Consent: "yes",
+      Piece: "Quiet bench",
+      Credit: 1,
+      Added: stamp(),
+    }]);
+    check("a builder cannot credit their own piece", () => assert.equal(selfCredit.status, 403));
     const duplicate = await post([{
       id: "syn-builder-yes",
       seq: 4,
@@ -208,6 +248,26 @@ try {
       { id: "syn-order-a", seq: 4, Consent: "yes", Piece: "Earlier", Added: stamp() },
     ]);
     check("an out-of-order batch is rejected", () => assert.equal(batch.status, 400));
+  });
+
+  await withServer(viewers.guestread, async () => {
+    const append = await post([{
+      id: "syn-guest-append",
+      seq: 4,
+      Consent: "yes",
+      Piece: "Guest piece",
+      Added: stamp(),
+    }]);
+    check("a signed-in non-builder with full_read cannot append", () => assert.equal(append.status, 403));
+    const revoke = await post([{
+      id: "syn-guest-revoke",
+      seq: 4,
+      Consent: "revoked",
+      Revokes: "syn-builder-yes",
+      Piece: "Quiet bench",
+      Added: stamp(),
+    }]);
+    check("a signed-in non-builder with full_read cannot revoke", () => assert.equal(revoke.status, 403));
   });
 
   await withServer(viewers.reader, async () => {

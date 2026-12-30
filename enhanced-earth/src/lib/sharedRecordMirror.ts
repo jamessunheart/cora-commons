@@ -12,11 +12,17 @@ import {
   type StoredRecordEvent,
 } from "./sharedRecordRules";
 import {
+  actorMayRevokeAny,
   actorMayWrite,
   bindRowToActor,
   clientSpoofsActor,
   type SharedRecordActor,
 } from "./sharedRecordActor";
+import {
+  assertReviewsAllowed,
+  isCreditWrite,
+  mayAwardSharedRecordCredit,
+} from "./sharedRecordRules";
 
 export type { PublicRecordRow, StoredRecordEvent };
 export { SharedRecordWriteError };
@@ -91,17 +97,24 @@ export function sharedRecordTokenOk(header: string | null): boolean {
 
 export async function writeSharedRecord(rows: unknown, actor: SharedRecordActor, now = Date.now()): Promise<{ appended: number }> {
   if (!actorMayWrite(actor)) {
-    throw new SharedRecordWriteError("event", "Shared Record writes need a signed-in builder, steward, owner, or full-read grant.");
+    throw new SharedRecordWriteError("event", "Shared Record writes need a signed-in builder, steward, or owner.");
   }
   if (!Array.isArray(rows)) throw new SharedRecordWriteError("record_rows", "Shared Record writes need a rows array.");
   if (rows.some((row) => clientSpoofsActor(row, actor))) {
     throw new SharedRecordWriteError("event", "Shared Record writes cannot take a builder id, name, or role from the request.");
   }
+  if (rows.some((row) => isCreditWrite(row)) && !mayAwardSharedRecordCredit({
+    independentReviewerVerified: false,
+    reviewerId: actor.builderId ?? "",
+    makerId: null,
+  })) {
+    throw new SharedRecordWriteError("credit", "Shared Record credit needs an independent reviewer verified on the server.");
+  }
   const incoming = rows.slice(0, 200).map((row) => parseIncomingEvent(bindRowToActor(row, actor), now));
   return withTransaction(async (query) => {
     await query(`lock table shared_record_events in exclusive mode`);
-    const existing = await query<{ seq: number | string; event_id: string; builder_id: string }>(
-      `select seq, event_id, builder_id from shared_record_events`,
+    const existing = await query<{ seq: number | string; event_id: string; builder_id: string; receipt: string | null; piece_title: string | null; kind: string | null }>(
+      `select seq, event_id, builder_id, receipt, piece_title, kind from shared_record_events`,
     );
     assertAppendOnly(
       incoming,
@@ -110,6 +123,20 @@ export async function writeSharedRecord(rows: unknown, actor: SharedRecordActor,
     assertRevocationsAllowed(
       incoming,
       existing.map((row) => ({ event_id: row.event_id, builder_id: row.builder_id })),
+    );
+    if (!actorMayRevokeAny(actor)) {
+      for (const row of incoming) {
+        if (row.consent !== "revoked" || !row.revokes) continue;
+        const target = existing.find((item) => item.event_id === row.revokes);
+        if (target && target.builder_id !== actor.builderId) {
+          throw new SharedRecordWriteError("revoke", "A builder can revoke only their own rows.");
+        }
+      }
+    }
+    assertReviewsAllowed(
+      incoming,
+      existing.map((row) => ({ receipt: row.receipt, piece_title: row.piece_title, builder_id: row.builder_id, kind: row.kind })),
+      { builderId: actor.builderId ?? "", role: actor.role },
     );
     for (const row of incoming) {
       await query(

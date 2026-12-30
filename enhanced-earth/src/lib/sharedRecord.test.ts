@@ -331,6 +331,115 @@ test("synthetic consented rows append, stay private when asked, and hide after r
   assert.equal(storedYes[0]?.event, "private builder note");
 });
 
+test("a non-builder with full_read cannot append or revoke", async () => {
+  const reader = actor({
+    builderId: "reader",
+    displayName: "Reader",
+    role: null,
+    membershipLevel: "explorer",
+    hasFullReadGrant: true,
+  });
+  const fresh = new Date().toISOString();
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: "syn-reader-write",
+      seq: 1,
+      Consent: "yes",
+      Piece: "Should not land",
+      time: fresh,
+    }], reader),
+    (error: unknown) => error instanceof SharedRecordWriteError,
+  );
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: "syn-reader-revoke",
+      seq: 1,
+      Consent: "revoked",
+      Revokes: "syn-lumen",
+      Piece: "Should not land",
+      time: fresh,
+    }], reader),
+    (error: unknown) => error instanceof SharedRecordWriteError,
+  );
+});
+
+test("a builder cannot write or revoke another builder's row", async () => {
+  const existing = await sql<{ seq: number | string }>(`select coalesce(max(seq), 0) as seq from shared_record_events`);
+  const base = Number(existing[0]?.seq ?? 0);
+  const fresh = new Date().toISOString();
+  await writeSharedRecord([{
+    id: `syn-lumen-own-${base}`,
+    seq: base + 1,
+    Consent: "yes",
+    Piece: "Lumen row",
+    time: fresh,
+  }], lumenActor);
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-nia-write-${base}`,
+      seq: base + 2,
+      "Builder ID": "lumen",
+      By: "Lumen",
+      Consent: "yes",
+      Piece: "Stolen write",
+      time: fresh,
+    }], niaActor),
+    (error: unknown) => error instanceof SharedRecordWriteError,
+  );
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-nia-revoke-${base}`,
+      seq: base + 2,
+      Consent: "revoked",
+      Revokes: `syn-lumen-own-${base}`,
+      Piece: "Lumen row",
+      time: fresh,
+    }], niaActor),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "revoke",
+  );
+});
+
+test("a builder cannot review or credit their own piece", async () => {
+  const existing = await sql<{ seq: number | string }>(`select coalesce(max(seq), 0) as seq from shared_record_events`);
+  const base = Number(existing[0]?.seq ?? 0);
+  const fresh = new Date().toISOString();
+  await writeSharedRecord([{
+    id: `syn-own-piece-${base}`,
+    seq: base + 1,
+    Consent: "yes",
+    Piece: "Own gate",
+    Receipt: `own-${base}`,
+    Kind: "submitted",
+    time: fresh,
+  }], lumenActor);
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-own-review-${base}`,
+      seq: base + 2,
+      Consent: "yes",
+      Piece: "Own gate",
+      Receipt: `own-${base}`,
+      Kind: "reviewed",
+      Verdict: "pass",
+      "Recorded by": "Lumen",
+      time: fresh,
+    }], lumenActor),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "review",
+  );
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-own-credit-${base}`,
+      seq: base + 2,
+      Consent: "yes",
+      Piece: "Own gate",
+      Receipt: `own-${base}`,
+      Credit: 1,
+      time: fresh,
+    }], lumenActor),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "credit",
+  );
+});
+
 test("a builder grant is stored separately from membership", async () => {
   const owner = `syn-grant-${Date.now()}`;
   assert.equal(await hasSharedRecordGrant(owner), false);

@@ -35,14 +35,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "A Shared Record write needs a signed-in session." }, { status: 401, headers: NO_STORE });
   }
   if (!actorMayWrite(actor)) {
-    return Response.json({ error: "A Shared Record write needs a builder, steward, owner, or full-read grant stored on the server." }, { status: 403, headers: NO_STORE });
+    return Response.json({ error: "A Shared Record write needs a builder, steward, or owner stored on the server." }, { status: 403, headers: NO_STORE });
   }
   const body = (await request.json().catch(() => ({}))) as { rows?: unknown };
   try {
     return Response.json(await writeSharedRecord(body.rows, actor), { headers: NO_STORE });
   } catch (error) {
     const code = error instanceof SharedRecordWriteError ? error.code : "record_rows";
-    const status = code === "duplicate" || code === "replay" ? 409 : code === "event" && error instanceof Error && error.message.includes("cannot take") ? 403 : 400;
+    const status = code === "duplicate" || code === "replay" ? 409 : (code === "event" && error instanceof Error && error.message.includes("cannot take")) || code === "review" || code === "credit" || code === "revoke" ? 403 : 400;
     const message = error instanceof Error ? error.message : "Could not save the Shared Record rows.";
     return Response.json({ error: message }, { status, headers: NO_STORE });
   }

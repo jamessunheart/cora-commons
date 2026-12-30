@@ -56,14 +56,14 @@ async function profileOf(owner: string): Promise<{ membershipLevel: string | nul
   };
 }
 
-function roleOf(input: {
+export function roleOf(input: {
   isOwner: boolean;
   membershipLevel: string | null;
   hasFullReadGrant: boolean;
 }): SharedRecordGrantRole | null {
   if (input.isOwner) return "owner";
   if (input.membershipLevel === "steward") return "steward";
-  if (input.hasFullReadGrant) return "full_read";
+  if (input.membershipLevel === "builder" && input.hasFullReadGrant) return "full_read";
   if (input.membershipLevel === "builder") return "builder";
   return null;
 }
@@ -108,8 +108,15 @@ export function actorMayReadFull(actor: SharedRecordActor): boolean {
   return actor.signedIn && (actor.role === "owner" || actor.role === "steward" || actor.role === "full_read");
 }
 
+/** full_read is read-only. Writing needs owner, steward, or builder membership. */
 export function actorMayWrite(actor: SharedRecordActor): boolean {
-  return actor.signedIn && actor.role !== null && Boolean(actor.builderId) && Boolean(actor.displayName);
+  if (!actor.signedIn || !actor.builderId || !actor.displayName) return false;
+  if (actor.role === "owner" || actor.role === "steward") return true;
+  return actor.membershipLevel === "builder";
+}
+
+export function actorMayRevokeAny(actor: SharedRecordActor): boolean {
+  return actor.role === "owner" || actor.role === "steward";
 }
 
 export function storedActorRole(actor: SharedRecordActor): ActorRole {
@@ -138,12 +145,14 @@ export function clientSpoofsActor(item: unknown, actor: SharedRecordActor): bool
   return false;
 }
 
-/** Copy a write so stored identity, name, and role come only from the adapter. */
+/** Copy a write so stored identity, name, and role come only from the adapter.
+ *  Recorded by and Verdict stay as written. They are not the signed-in actor. */
 export function bindRowToActor(item: unknown, actor: SharedRecordActor): Record<string, unknown> {
   if (!item || typeof item !== "object") return {};
   if (!actor.builderId || !actor.displayName) return { ...(item as Record<string, unknown>) };
+  const row = item as Record<string, unknown>;
   return {
-    ...(item as Record<string, unknown>),
+    ...row,
     "Builder ID": actor.builderId,
     builderId: actor.builderId,
     builder_id: actor.builderId,
@@ -153,5 +162,9 @@ export function bindRowToActor(item: unknown, actor: SharedRecordActor): Record<
     Role: storedActorRole(actor),
     actorRole: storedActorRole(actor),
     actor_role: storedActorRole(actor),
+    "Recorded by": row["Recorded by"] ?? row.recordedBy ?? row.recorded_by,
+    recordedBy: row["Recorded by"] ?? row.recordedBy ?? row.recorded_by,
+    Verdict: row.Verdict ?? row.verdict,
+    verdict: row.Verdict ?? row.verdict,
   };
 }

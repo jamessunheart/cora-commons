@@ -57,7 +57,7 @@ export type IncomingRecordEvent = {
 };
 
 export class SharedRecordWriteError extends Error {
-  code: "record_rows" | "consent" | "duplicate" | "replay" | "order" | "event" | "revoke" | "time";
+  code: "record_rows" | "consent" | "duplicate" | "replay" | "order" | "event" | "revoke" | "time" | "review" | "credit";
   constructor(code: SharedRecordWriteError["code"], message: string) {
     super(message);
     this.code = code;
@@ -202,8 +202,8 @@ export function adaptSharedRecordRow(item: unknown, now = Date.now()): IncomingR
     byName: text(row.By, 80) ?? builderName,
     receipt: text(row.Receipt, 80),
     event: text(row.Event, 400),
-    verdict: text(row.Verdict, 40),
-    recordedBy: text(row["Recorded by"], 80),
+    verdict: text(row.Verdict, 40) ?? text(row.verdict, 40),
+    recordedBy: text(row["Recorded by"], 80) ?? text(row.recordedBy, 80) ?? text(row.recorded_by, 80),
     url: text(row.url, 240),
     revokes: text(row.revokes, 80) ?? text(row.Revokes, 80),
   };
@@ -235,6 +235,57 @@ export function assertAppendOnly(
     seenIds.add(row.eventId);
     seenSeqs.add(row.seq);
     last = row.seq;
+  }
+}
+
+export function pieceKey(row: { receipt: string | null; pieceTitle: string | null }): string | null {
+  return row.receipt || row.pieceTitle;
+}
+
+export function isReviewWrite(row: Pick<IncomingRecordEvent, "kind" | "verdict">): boolean {
+  const kind = row.kind?.trim().toLowerCase() ?? "";
+  return kind === "reviewed" || kind === "review" || Boolean(row.verdict);
+}
+
+export function isCreditWrite(item: unknown): boolean {
+  if (!item || typeof item !== "object") return false;
+  const row = item as Record<string, unknown>;
+  return row.Credit != null || row.credit != null || row.credits != null || row.Credits != null;
+}
+
+/** Credit stays closed unless the server itself verified an independent reviewer. */
+export function mayAwardSharedRecordCredit(input: {
+  independentReviewerVerified: boolean;
+  reviewerId: string;
+  makerId: string | null;
+}): boolean {
+  if (!input.independentReviewerVerified) return false;
+  if (!input.makerId || input.reviewerId === input.makerId) return false;
+  return true;
+}
+
+export function assertReviewsAllowed(
+  incoming: IncomingRecordEvent[],
+  existing: { receipt: string | null; piece_title: string | null; builder_id: string; kind: string | null }[],
+  actor: { builderId: string; role: string | null },
+): void {
+  const makers = new Map<string, string>();
+  for (const row of existing) {
+    const key = row.receipt || row.piece_title;
+    if (!key || makers.has(key)) continue;
+    if (row.kind === "reviewed" || row.kind === "review") continue;
+    makers.set(key, row.builder_id);
+  }
+  for (const row of incoming) {
+    if (!isReviewWrite(row)) continue;
+    const key = pieceKey(row);
+    const makerId = key ? makers.get(key) ?? null : null;
+    if (!makerId || makerId === actor.builderId || makerId === row.builderId) {
+      throw new SharedRecordWriteError("review", "A builder cannot review or credit their own piece.");
+    }
+    if (actor.role !== "owner" && actor.role !== "steward") {
+      throw new SharedRecordWriteError("review", "A review needs an independent reviewer verified on the server.");
+    }
   }
 }
 
