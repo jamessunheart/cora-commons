@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
+
+const hashToken = (token) => createHash("sha256").update(token).digest("hex");
+const aiTokens = {
+  claude: "ow_claude_e2e_token",
+  astra: "ow_astra_e2e_token",
+  grok: "ow_grok_e2e_token",
+};
 
 const port = Number(process.env.SHARED_RECORD_E2E_PORT || 43142);
 const base = `http://127.0.0.1:${port}`;
@@ -43,6 +51,7 @@ async function ensureDatabase() {
     ["user:reader", "builder", "Reader"],
     ["user:guestread", "explorer", "Guest Reader"],
     ["user:hidden", "builder", "Hidden"],
+    ["user:namedclaude", "builder", "Claude"],
   ];
   for (const [owner, level, name] of people) {
     await client.query(
@@ -52,6 +61,21 @@ async function ensureDatabase() {
     );
   }
   await client.query(`insert into shared_record_grants (owner_key, scope) values ('user:reader', 'full_read'), ('user:guestread', 'full_read')`);
+  for (const [id, name, token] of [
+    ["tok_claude", "Claude", aiTokens.claude],
+    ["tok_astra", "Astra", aiTokens.astra],
+    ["tok_grok", "Grok", aiTokens.grok],
+  ]) {
+    await client.query(
+      `insert into ai_player_tokens (id, token_hash, agent_name, issued_by, owner_key)
+       values ($1, $2, $3, 'user:dev', $4)`,
+      [id, hashToken(token), name, `ai:${id}`],
+    );
+    await client.query(
+      `insert into player_state (owner_key, player_kind) values ($1, 'ai')`,
+      [`ai:${id}`],
+    );
+  }
   await client.end();
 }
 
@@ -87,10 +111,13 @@ async function withServer(viewer, run) {
   }
 }
 
-async function post(rows) {
+async function post(rows, token) {
   const response = await fetch(`${base}/api/shared-record`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify({ rows }),
   });
   const body = await response.json().catch(() => ({}));
@@ -110,6 +137,7 @@ const viewers = {
   reader: { sub: "user:reader", email: "reader@example.invalid", name: "Reader", teamId: 1, teamRole: "member" },
   guestread: { sub: "user:guestread", email: "guestread@example.invalid", name: "Guest Reader", teamId: 1, teamRole: "member" },
   hidden: { sub: "user:hidden", email: "hidden@example.invalid", name: "Hidden", teamId: 1, teamRole: "member" },
+  namedclaude: { sub: "user:namedclaude", email: "namedclaude@example.invalid", name: "Claude", teamId: 1, teamRole: "member" },
 };
 
 await ensureDatabase();
@@ -199,6 +227,18 @@ try {
       Added: stamp(),
     }]);
     check("a builder cannot write another builder's row", () => assert.equal(stolenWrite.status, 403));
+    for (const name of ["Claude", "Astra", "Grok"]) {
+      const asAi = await post([{
+        id: `syn-human-as-${name.toLowerCase()}`,
+        seq: 4,
+        Consent: "yes",
+        By: name,
+        name,
+        Piece: "Should not land",
+        Added: stamp(),
+      }]);
+      check(`a human session posting as ${name} is refused`, () => assert.equal(asAi.status, 403));
+    }
     const other = await post([{
       id: "syn-builder-revoke-owner",
       seq: 4,
@@ -250,6 +290,17 @@ try {
     check("an out-of-order batch is rejected", () => assert.equal(batch.status, 400));
   });
 
+  await withServer(viewers.namedclaude, async () => {
+    const named = await post([{
+      id: "syn-named-claude",
+      seq: 4,
+      Consent: "yes",
+      Piece: "Should not land",
+      Added: stamp(),
+    }]);
+    check("a human session named Claude cannot write a public row", () => assert.equal(named.status, 403));
+  });
+
   await withServer(viewers.guestread, async () => {
     const append = await post([{
       id: "syn-guest-append",
@@ -299,12 +350,73 @@ try {
   });
 
   await withServer(null, async () => {
+    const claudeAsAstra = await post([{
+      id: "syn-claude-as-astra",
+      seq: 5,
+      Consent: "yes",
+      By: "Astra",
+      name: "Astra",
+      Piece: "Should not land",
+      Added: stamp(),
+    }], aiTokens.claude);
+    check("one AI caller posting as another AI is refused", () => assert.equal(claudeAsAstra.status, 403));
+    const claude = await post([{
+      id: "syn-claude-yes",
+      seq: 5,
+      Consent: "yes",
+      Piece: "Claude piece",
+      Added: stamp(),
+    }], aiTokens.claude);
+    check("Claude can write its own rows", () => assert.equal(claude.status, 200));
+    const astra = await post([{
+      id: "syn-astra-yes",
+      seq: 6,
+      Consent: "yes",
+      Piece: "Astra piece",
+      Added: stamp(),
+    }], aiTokens.astra);
+    check("Astra can write its own rows", () => assert.equal(astra.status, 200));
+    const grok = await post([{
+      id: "syn-grok-yes",
+      seq: 7,
+      Consent: "yes",
+      Piece: "Grok piece",
+      Added: stamp(),
+    }], aiTokens.grok);
+    check("Grok can write its own rows", () => assert.equal(grok.status, 200));
+    const claudeRevokeHuman = await post([{
+      id: "syn-claude-revoke-nia",
+      seq: 8,
+      Consent: "revoked",
+      Revokes: "syn-builder-yes",
+      Piece: "Quiet bench",
+      Added: stamp(),
+    }], aiTokens.claude);
+    check("an AI caller cannot revoke a human row", () => assert.equal(claudeRevokeHuman.status, 403));
+  });
+
+  await withServer(viewers.owner, async () => {
+    const ownerRevokeAi = await post([{
+      id: "syn-owner-revoke-claude",
+      seq: 8,
+      Consent: "revoked",
+      Revokes: "syn-claude-yes",
+      Piece: "Claude piece",
+      Added: stamp(),
+    }]);
+    check("a human session cannot revoke an AI builder's row", () => assert.equal(ownerRevokeAi.status, 403));
+  });
+
+  await withServer(null, async () => {
     const anonymous = await get(false);
     check("a revoked row is hidden from the anonymous public read", () => {
       assert.equal(anonymous.status, 200);
       assert.equal(anonymous.body.rows.some((row) => row.name === "Owner"), false);
       assert.equal(anonymous.body.rows.some((row) => row.name === "Nia" && row.piece === "Quiet bench"), true);
       assert.equal(anonymous.body.rows.some((row) => row.name === "Hidden"), false);
+      assert.equal(anonymous.body.rows.some((row) => row.name === "Claude" && row.piece === "Claude piece"), true);
+      assert.equal(anonymous.body.rows.some((row) => row.name === "Astra" && row.piece === "Astra piece"), true);
+      assert.equal(anonymous.body.rows.some((row) => row.name === "Grok" && row.piece === "Grok piece"), true);
     });
   });
 
@@ -313,11 +425,16 @@ try {
   const stored = await client.query("select event_id, builder_id, builder_name, actor_role, seq from shared_record_events order by seq");
   await client.end();
   check("stored identity and order come from the server, not the spoofed body", () => {
-    assert.deepEqual(stored.rows.map((row) => row.event_id), ["syn-owner-yes", "syn-hidden-no", "syn-builder-yes", "syn-owner-revoke"]);
+    assert.deepEqual(stored.rows.map((row) => row.event_id), ["syn-owner-yes", "syn-hidden-no", "syn-builder-yes", "syn-owner-revoke", "syn-claude-yes", "syn-astra-yes", "syn-grok-yes"]);
     assert.equal(stored.rows.some((row) => row.event_id === "syn-spoof"), false);
+    assert.equal(stored.rows.some((row) => row.event_id === "syn-human-as-claude"), false);
     assert.equal(stored.rows.find((row) => row.event_id === "syn-builder-yes")?.builder_id, "user:builder");
     assert.equal(stored.rows.find((row) => row.event_id === "syn-builder-yes")?.builder_name, "Nia");
     assert.equal(stored.rows.find((row) => row.event_id === "syn-builder-yes")?.actor_role, "builder");
+    assert.equal(stored.rows.find((row) => row.event_id === "syn-claude-yes")?.builder_id, "ai:claude");
+    assert.equal(stored.rows.find((row) => row.event_id === "syn-claude-yes")?.builder_name, "Claude");
+    assert.equal(stored.rows.find((row) => row.event_id === "syn-astra-yes")?.builder_name, "Astra");
+    assert.equal(stored.rows.find((row) => row.event_id === "syn-grok-yes")?.builder_name, "Grok");
   });
   console.log(`shared record e2e: ${passed} checks passed`);
 } finally {

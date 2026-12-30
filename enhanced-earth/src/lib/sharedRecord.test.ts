@@ -29,7 +29,21 @@ function actor(partial: Partial<SharedRecordActor> & Pick<SharedRecordActor, "bu
     ownerKey: partial.builderId,
     membershipLevel: partial.role === "builder" || partial.role === "full_read" ? "builder" : partial.role,
     hasFullReadGrant: partial.role === "full_read",
+    kind: "human",
     ...partial,
+  };
+}
+
+function aiActor(id: "ai:claude" | "ai:astra" | "ai:grok", displayName: "Claude" | "Astra" | "Grok"): SharedRecordActor {
+  return {
+    signedIn: true,
+    ownerKey: id,
+    builderId: id,
+    displayName,
+    role: "builder",
+    membershipLevel: "builder",
+    hasFullReadGrant: false,
+    kind: "ai",
   };
 }
 
@@ -395,6 +409,113 @@ test("a builder cannot write or revoke another builder's row", async () => {
       Piece: "Lumen row",
       time: fresh,
     }], niaActor),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "revoke",
+  );
+});
+
+test("a human session posting as Claude, Astra or Grok is refused", async () => {
+  const fresh = new Date().toISOString();
+  for (const name of ["Claude", "Astra", "Grok"] as const) {
+    await assert.rejects(
+      () => writeSharedRecord([{
+        id: `syn-human-${name.toLowerCase()}`,
+        seq: 1,
+        Consent: "yes",
+        By: name,
+        name,
+        Piece: "Should not land",
+        time: fresh,
+      }], niaActor),
+      (error: unknown) => error instanceof SharedRecordWriteError,
+    );
+  }
+  const namedClaude = actor({ builderId: "human-claude", displayName: "Claude", role: "builder" });
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: "syn-human-named-claude",
+      seq: 1,
+      Consent: "yes",
+      Piece: "Should not land",
+      time: fresh,
+    }], namedClaude),
+    (error: unknown) => error instanceof SharedRecordWriteError,
+  );
+});
+
+test("one AI caller posting as another AI is refused", async () => {
+  const existing = await sql<{ seq: number | string }>(`select coalesce(max(seq), 0) as seq from shared_record_events`);
+  const base = Number(existing[0]?.seq ?? 0);
+  const fresh = new Date().toISOString();
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-claude-as-astra-${base}`,
+      seq: base + 1,
+      Consent: "yes",
+      By: "Astra",
+      name: "Astra",
+      Piece: "Should not land",
+      time: fresh,
+    }], aiActor("ai:claude", "Claude")),
+    (error: unknown) => error instanceof SharedRecordWriteError,
+  );
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-astra-as-grok-${base}`,
+      seq: base + 1,
+      Consent: "yes",
+      By: "Grok",
+      name: "Grok",
+      Piece: "Should not land",
+      time: fresh,
+    }], aiActor("ai:astra", "Astra")),
+    (error: unknown) => error instanceof SharedRecordWriteError,
+  );
+});
+
+test("each AI can write its own rows", async () => {
+  const existing = await sql<{ seq: number | string }>(`select coalesce(max(seq), 0) as seq from shared_record_events`);
+  let next = Number(existing[0]?.seq ?? 0);
+  const fresh = new Date().toISOString();
+  for (const [id, name] of [["ai:claude", "Claude"], ["ai:astra", "Astra"], ["ai:grok", "Grok"]] as const) {
+    next += 1;
+    await writeSharedRecord([{
+      id: `syn-${id}-${next}`,
+      seq: next,
+      Consent: "yes",
+      Piece: `${name} piece`,
+      time: fresh,
+    }], aiActor(id, name));
+  }
+  const stored = await sql<{ event_id: string; builder_name: string }>(
+    `select event_id, builder_name from shared_record_events
+     where event_id in ($1, $2, $3) order by seq`,
+    [`syn-ai:claude-${next - 2}`, `syn-ai:astra-${next - 1}`, `syn-ai:grok-${next}`],
+  );
+  assert.deepEqual(stored.map((row) => row.builder_name), ["Claude", "Astra", "Grok"]);
+  const claudeRow = [{ event_id: `syn-ai:claude-${next - 2}` }];
+  const humanRow = await sql<{ event_id: string }>(
+    `select event_id from shared_record_events where builder_id = 'lumen' and consent = 'yes' order by seq desc limit 1`,
+  );
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-human-revoke-claude-${next}`,
+      seq: next + 1,
+      Consent: "revoked",
+      Revokes: claudeRow[0]?.event_id,
+      Piece: "Claude piece",
+      time: fresh,
+    }], niaActor),
+    (error: unknown) => error instanceof SharedRecordWriteError && error.code === "revoke",
+  );
+  await assert.rejects(
+    () => writeSharedRecord([{
+      id: `syn-claude-revoke-human-${next}`,
+      seq: next + 1,
+      Consent: "revoked",
+      Revokes: humanRow[0]?.event_id,
+      Piece: "Lumen row",
+      time: fresh,
+    }], aiActor("ai:claude", "Claude")),
     (error: unknown) => error instanceof SharedRecordWriteError && error.code === "revoke",
   );
 });

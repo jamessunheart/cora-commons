@@ -13,7 +13,9 @@ import {
 } from "./sharedRecordRules";
 import {
   actorMayRevokeAny,
+  actorMayTouchRow,
   actorMayWrite,
+  aiBuilderFromName,
   bindRowToActor,
   clientSpoofsActor,
   type SharedRecordActor,
@@ -111,10 +113,17 @@ export async function writeSharedRecord(rows: unknown, actor: SharedRecordActor,
     throw new SharedRecordWriteError("credit", "Shared Record credit needs an independent reviewer verified on the server.");
   }
   const incoming = rows.slice(0, 200).map((row) => parseIncomingEvent(bindRowToActor(row, actor), now));
+  if (incoming.some((row) => {
+    const namedAi = aiBuilderFromName(row.builderName);
+    if (actor.kind === "ai") return row.builderId !== actor.builderId || row.builderName !== actor.displayName;
+    return Boolean(namedAi);
+  })) {
+    throw new SharedRecordWriteError("event", "A Shared Record row attributed to an AI builder needs that AI's own caller.");
+  }
   return withTransaction(async (query) => {
     await query(`lock table shared_record_events in exclusive mode`);
-    const existing = await query<{ seq: number | string; event_id: string; builder_id: string; receipt: string | null; piece_title: string | null; kind: string | null }>(
-      `select seq, event_id, builder_id, receipt, piece_title, kind from shared_record_events`,
+    const existing = await query<{ seq: number | string; event_id: string; builder_id: string; builder_name: string; receipt: string | null; piece_title: string | null; kind: string | null }>(
+      `select seq, event_id, builder_id, builder_name, receipt, piece_title, kind from shared_record_events`,
     );
     assertAppendOnly(
       incoming,
@@ -124,6 +133,13 @@ export async function writeSharedRecord(rows: unknown, actor: SharedRecordActor,
       incoming,
       existing.map((row) => ({ event_id: row.event_id, builder_id: row.builder_id })),
     );
+    for (const row of incoming) {
+      if (row.consent !== "revoked" || !row.revokes) continue;
+      const target = existing.find((item) => item.event_id === row.revokes);
+      if (target && !actorMayTouchRow(actor, target)) {
+        throw new SharedRecordWriteError("revoke", "A human session cannot revoke an AI builder's row, and an AI caller cannot revoke a human row.");
+      }
+    }
     if (!actorMayRevokeAny(actor)) {
       for (const row of incoming) {
         if (row.consent !== "revoked" || !row.revokes) continue;

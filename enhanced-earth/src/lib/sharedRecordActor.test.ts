@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   actorMayReadFull,
   actorMayWrite,
+  aiBuilderFromName,
   bindRowToActor,
   clientSpoofsActor,
   roleOf,
@@ -21,6 +22,7 @@ const builder: SharedRecordActor = {
   role: "builder",
   membershipLevel: "builder",
   hasFullReadGrant: false,
+  kind: "human",
 };
 
 test("full reads stay with the owner, a steward, or a full-read grant", () => {
@@ -55,6 +57,24 @@ test("full_read is read-only and is not given to a non-builder", () => {
   assert.equal(actorMayWrite({ ...reader, membershipLevel: "explorer", role: "full_read" }), false);
   assert.equal(actorMayWrite({ ...reader, membershipLevel: "explorer", role: null }), false);
   assert.equal(actorMayReadFull({ ...reader, membershipLevel: "explorer", role: null }), false);
+});
+
+test("a human session cannot write as Claude, Astra or Grok", () => {
+  assert.equal(aiBuilderFromName("Claude")?.id, "ai:claude");
+  assert.equal(actorMayWrite({ ...builder, displayName: "Claude" }), false);
+  assert.equal(actorMayWrite({ ...builder, displayName: "Astra" }), false);
+  assert.equal(actorMayWrite({ ...builder, displayName: "Grok" }), false);
+  assert.equal(clientSpoofsActor({ By: "Claude", name: "Claude" }, builder), true);
+  const claude = {
+    ...builder,
+    ownerKey: "ai:tok_claude",
+    builderId: "ai:claude",
+    displayName: "Claude",
+    kind: "ai" as const,
+  };
+  assert.equal(actorMayWrite(claude), true);
+  assert.equal(clientSpoofsActor({ By: "Astra", name: "Astra" }, claude), true);
+  assert.equal(bindRowToActor({ By: "Astra", name: "Astra", Piece: "Gate" }, claude).name, "Claude");
 });
 
 test("Recorded by and Verdict stay separate from the signed-in actor", () => {
