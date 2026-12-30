@@ -5,13 +5,12 @@ import {
   BUILD_CREDITS,
   INVITE_STAGE_MS,
   INVITE_TITLE,
-  inviteFlowMs,
   legendNameFromDraft,
   nextInviteStage,
   skipInviteStage,
   type InviteStage,
 } from "@/lib/buildInvite";
-import { HERO_POSTER_URL, HERO_VIDEO_URL } from "@/lib/heroFilm";
+import { GiftStep, OfferList, type OfferLine } from "@/components/GiftStep";
 
 type QuestLink = { id: string; title: string; url: string; place: string };
 type BuilderLine = { id: string; name: string; line: string };
@@ -38,6 +37,9 @@ export function InviteArrival({
   const [stage, setStage] = useState<InviteStage>("title");
   const [draft, setDraft] = useState("");
   const [legend, setLegend] = useState("");
+  const [agreed, setAgreed] = useState(false);
+  const [saveNote, setSaveNote] = useState("");
+  const [offers, setOffers] = useState<OfferLine[]>([]);
   const preview = legendNameFromDraft(draft);
 
   useEffect(() => {
@@ -51,7 +53,20 @@ export function InviteArrival({
     return () => window.clearTimeout(timer);
   }, [stage]);
 
+  useEffect(() => {
+    void fetch("/api/invite?offers=mine")
+      .then((response) => response.json())
+      .then((data: { offers?: OfferLine[] }) => {
+        if (Array.isArray(data.offers)) setOffers(data.offers);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const skip = () => setStage(skipInviteStage());
+  const explore = () => {
+    setStage("explore");
+    onExplore();
+  };
 
   if (stage === "explore") return null;
 
@@ -77,12 +92,12 @@ export function InviteArrival({
         <section className="build-site" aria-label="Build Site">
           <div className="build-site-scroll">
             <p className="eyebrow">Build Site</p>
-            <h2>{stage === "join" ? "Join the build" : "The builders' fire"}</h2>
+            <h2>{stage === "join" ? "Join the build" : stage === "quest" ? "What you bring" : "The builders' fire"}</h2>
             {inviterName && <p className="fine">Invited by {inviterName}</p>}
-            {stage !== "join" && <p className="fine">Credits: {BUILD_CREDITS.join(", ")}.</p>}
+            {stage !== "join" && stage !== "quest" && <p className="fine">Credits: {BUILD_CREDITS.join(", ")}.</p>}
             {stage === "fire" && (
               <>
-                <h3>Being built now</h3>
+                <h3>Recent work</h3>
                 <ul>
                   {builders.length === 0 && <li>Builders Live is quiet just now.</li>}
                   {builders.slice(0, 4).map((builder) => (
@@ -95,27 +110,14 @@ export function InviteArrival({
                   {quests.slice(0, 3).map((quest) => (
                     <li key={quest.id}>
                       <a href={quest.url} target="_blank" rel="noreferrer">{quest.title}</a>
-                      <span className="fine"> · {quest.place}</span>
                     </li>
                   ))}
                 </ul>
-                {HERO_VIDEO_URL && (
-                  <figure className="build-site-hero">
-                    <img src={HERO_POSTER_URL} alt="Hero film of the Koh Phangan shore" />
-                    <figcaption className="fine">Hero film slot</figcaption>
-                  </figure>
-                )}
-                <p className="fine">Arrival stays under {Math.round(inviteFlowMs() / 1000)} seconds.</p>
+                <OfferList offers={offers} />
               </>
             )}
             {stage === "quest" && (
-              <div className="stack">
-                <p>{legend} is ready. Pick a first quest.</p>
-                {quests.slice(0, 3).map((quest) => (
-                  <a key={quest.id} className="choice" href={quest.url} target="_blank" rel="noreferrer">{quest.title}</a>
-                ))}
-                <button type="button" className="choice" onClick={() => { setStage("explore"); onExplore(); }}>Just explore</button>
-              </div>
+              <GiftStep legend={legend} offers={offers} onOffers={setOffers} onExplore={explore} />
             )}
           </div>
           {stage === "join" && (
@@ -123,9 +125,13 @@ export function InviteArrival({
               className="stack invite-join"
               onSubmit={async (event) => {
                 event.preventDefault();
-                if (!preview) return;
+                if (!preview || !agreed) return;
+                setSaveNote("");
                 const ok = await onAgreeAndName(preview);
-                if (!ok) return;
+                if (!ok) {
+                  setSaveNote("Your name did not save. Please try again.");
+                  return;
+                }
                 await onJoinReceipt();
                 setLegend(preview);
                 setStage("quest");
@@ -136,14 +142,18 @@ export function InviteArrival({
                 <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={24} placeholder="River" required />
               </label>
               <p className="fine">{preview || "The Legend of ___"}</p>
-              <p className="fine">Joining agrees to the One World principles.</p>
-              <button type="submit" className="primary" disabled={busy || !preview}>Create your Legend</button>
+              <label className="agree">
+                <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} required />
+                <span>I agree to the <a href="/charter">One World charter</a>.</span>
+              </label>
+              {saveNote && <p role="alert">{saveNote}</p>}
+              <button type="submit" className="primary" disabled={busy || !preview || !agreed}>Create your Legend</button>
             </form>
           )}
           {stage === "fire" && (
             <div className="invite-actions">
               <button type="button" className="primary" onClick={() => setStage("join")}>Join the build</button>
-              <button type="button" className="choice" onClick={() => { setStage("explore"); onExplore(); }}>Just explore</button>
+              <button type="button" className="choice" onClick={explore}>Just explore</button>
             </div>
           )}
         </section>

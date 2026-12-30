@@ -16,6 +16,8 @@ import { JOY_KINDS } from "@/lib/joyRules";
 import { readAgreement, saveAgreement } from "@/lib/agreement";
 import { cleanBuilderInvite } from "@/lib/firstPathRules";
 import { PUBLIC_BUILDER_WORK, builderNowLine, inviteEntry, inviteLink, latestBuilderWork, type InviteStage } from "@/lib/buildInvite";
+import { realWork } from "@/lib/gifts";
+import { OffersDesk } from "@/components/GiftStep";
 import { publicQuestPlace } from "@/lib/questRules";
 import type { WorldSnapshot } from "@/lib/types";
 
@@ -710,6 +712,7 @@ export function EarthApp() {
               Share invite
             </button>
           )}
+          {world?.signedIn && <OffersDesk />}
           {shareNote && <p className="fine">{shareNote}</p>}
         </div>
       </header>}
@@ -2327,10 +2330,16 @@ export function EarthApp() {
       {inviteActive && (
         <InviteArrival
           inviterName={inviteName}
-          builders={(buildersLive?.builders ?? []).map((builder) => {
-            const latest = latestBuilderWork(builder.id, [...PUBLIC_BUILDER_WORK, ...(buildersLive?.feed ?? []), ...(buildersLive?.history ?? [])]);
+          builders={(buildersLive?.builders ?? []).flatMap((builder) => {
+            const work = realWork([
+              ...PUBLIC_BUILDER_WORK.map((item) => ({ ...item, kind: "work" })),
+              ...(buildersLive?.feed ?? []),
+              ...(buildersLive?.history ?? []),
+            ]);
+            const latest = latestBuilderWork(builder.id, work);
+            if (builder.id === "human" && !latest) return [];
             const name = builder.id === "chatgpt" ? "Astra (ChatGPT)" : builder.name;
-            return { id: builder.id, name, line: builderNowLine(name, latest?.summary ?? null, latest?.at ?? null) };
+            return [{ id: builder.id, name, line: builderNowLine(name, latest?.summary ?? null, latest?.at ?? null) }];
           })}
           quests={(realQuests?.quests ?? []).filter((quest) => quest.open).map((quest) => ({ id: quest.id, title: quest.title, url: quest.url, place: publicQuestPlace(quest.place) }))}
           busy={busy}

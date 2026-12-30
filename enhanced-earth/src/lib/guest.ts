@@ -7,6 +7,7 @@ import {
   guestIdFromKey,
   guestIssueAllowed,
   guestKey,
+  guestNetworkAllowed,
   isGuestKey,
   readCookie,
 } from "./guestRules";
@@ -37,6 +38,7 @@ const CLAIM_TABLES: { table: string; column: string }[] = [
   { table: "legend_spreads", column: "inviter_key" },
   { table: "build_invites", column: "inviter_key" },
   { table: "build_invite_joins", column: "joiner_key" },
+  { table: "build_offers", column: "owner_key" },
   { table: "legacy_covenants", column: "owner_key" },
   { table: "legend_asks", column: "owner_key" },
   { table: "legend_decision_scopes", column: "owner_key" },
@@ -146,7 +148,9 @@ async function bumpRate(actor: string) {
     );
     return;
   }
-  if (!guestActionAllowed(rows[0]?.hits ?? 0)) throw new Error("state_rate");
+  const hits = rows[0]?.hits ?? 0;
+  const allowed = actor.startsWith("ip:") ? guestNetworkAllowed(hits) : guestActionAllowed(hits);
+  if (!allowed) throw new Error("state_rate");
   await sql(`update state_action_rate set hits = hits + 1 where actor_key = $1`, [actor]);
 }
 

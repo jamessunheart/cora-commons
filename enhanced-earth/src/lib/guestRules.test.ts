@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   guestActionAllowed,
   guestIssueAllowed,
+  guestNetworkAllowed,
   guestKey,
   isGuestKey,
   publicTextAllowed,
@@ -22,10 +23,12 @@ test("public names reject links and a basic profanity list", () => {
 });
 
 test("guest issue and action caps stay at the published limits", () => {
-  assert.equal(guestIssueAllowed(4), true);
-  assert.equal(guestIssueAllowed(5), false);
+  assert.equal(guestIssueAllowed(39), true);
+  assert.equal(guestIssueAllowed(40), false);
   assert.equal(guestActionAllowed(19), true);
   assert.equal(guestActionAllowed(20), false);
+  assert.equal(guestNetworkAllowed(239), true);
+  assert.equal(guestNetworkAllowed(240), false);
 });
 
 test("the guest cookie can be read from a request header", () => {

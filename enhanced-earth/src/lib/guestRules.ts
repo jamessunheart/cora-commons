@@ -1,7 +1,8 @@
 export const GUEST_COOKIE = "ow_guest";
 export const GUEST_PREFIX = "guest:";
-export const GUEST_IP_HOUR_LIMIT = 5;
+export const GUEST_IP_HOUR_LIMIT = 40;
 export const GUEST_MINUTE_LIMIT = 20;
+export const GUEST_NETWORK_MINUTE_LIMIT = 240;
 
 const BLOCKED = [
   "fuck",
@@ -48,6 +49,10 @@ export function guestIssueAllowed(recentCount: number): boolean {
 
 export function guestActionAllowed(hits: number): boolean {
   return hits < GUEST_MINUTE_LIMIT;
+}
+
+export function guestNetworkAllowed(hits: number): boolean {
+  return hits < GUEST_NETWORK_MINUTE_LIMIT;
 }
 
 export function readCookie(header: string | null, name: string): string | null {
