@@ -22,10 +22,13 @@ One World keeps the web and Three.js stack. The Koh Phangan shore is a stylized,
 
 ## Lighting and air
 
-- One warm directional sun, low and from the west, color `#ffd19a`.
-- Soft sky fill, no hard black shadows on mobile.
-- Fog starts near the far palms and uses the golden fog color, so the beach ends in warm haze.
+- Golden-hour sky: warm horizon `#f0c9a0` rising into a soft blue-violet zenith.
+- One warm directional sun, low and from the west, color `#ffd19a`, with a visible glow.
+- Hemisphere fill, soft shadows, ACES tone mapping, light fog, and distance haze.
+- Gentle bloom on lanterns, the fire, and Joy lights.
 - Materials are soft and matte. Lanterns, the fire, and the crystal may glow. No glossy plastic.
+- Pale sand with quiet color variation, a wet-sand band, a curved shoreline, and foam.
+- Turquoise shallows lighten toward the beach. Jungle hills, a headland, and distant islands close the bay.
 
 ## Mobile budgets
 

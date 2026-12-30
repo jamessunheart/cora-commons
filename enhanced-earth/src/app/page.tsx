@@ -1,5 +1,5 @@
-import { EarthApp } from "@/components/EarthApp";
+import { AppBoot } from "@/components/AppBoot";
 
 export default function Page() {
-  return <EarthApp />;
+  return <AppBoot />;
 }

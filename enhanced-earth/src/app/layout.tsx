@@ -30,7 +30,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
-        <link rel="preload" href="/textures/earth_day.jpg" as="image" />
+        <link rel="preload" href="/textures/globe_poster.webp" as="image" />
+        <link rel="preload" href="/textures/earth_day.webp" as="image" crossOrigin="anonymous" />
       </head>
       <body className={`${display.variable} ${sans.variable}`}>{children}</body>
     </html>

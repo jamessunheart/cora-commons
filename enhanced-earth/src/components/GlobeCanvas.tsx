@@ -75,6 +75,7 @@ type Props = {
   showQuests?: boolean;
   quests?: { id: string; lat: number; lng: number; lit: boolean; label: string }[];
   onSelect: (id: string | null) => void;
+  onReady?: () => void;
 };
 
 const STAGE_COLOR: Record<Stage, number> = {
@@ -262,13 +263,14 @@ export function GlobeCanvas({
   showQuests = true,
   quests = [],
   onSelect,
+  onReady,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({
-    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, hosts, showJoy, joyMoments, showBuilders, builders, builderStructures, builderBeams, showQuests, quests, onSelect,
+    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, hosts, showJoy, joyMoments, showBuilders, builders, builderStructures, builderBeams, showQuests, quests, onSelect, onReady,
   });
   stateRef.current = {
-    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, hosts, showJoy, joyMoments, showBuilders, builders, builderStructures, builderBeams, showQuests, quests, onSelect,
+    layer, player, spread, classicLift, selectedId, focus, bonds, visions, characters, showObservers, heat, ghosts, threads, spreads, adoptions, aiPlayers, futureBranches, hallGlow, lightReach, showParcels, parcels, hosts, showJoy, joyMoments, showBuilders, builders, builderStructures, builderBeams, showQuests, quests, onSelect, onReady,
   };
 
   useEffect(() => {
@@ -278,6 +280,7 @@ export function GlobeCanvas({
 
     const mobile = window.matchMedia("(max-width: 720px)").matches;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let readySent = false;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 40);
     const restDistance = mobile ? 3.9 : 2.55;
@@ -311,18 +314,40 @@ export function GlobeCanvas({
     controls.zoomSpeed = 0.7;
 
     const loader = new THREE.TextureLoader();
-    const dayTex = loader.load("/textures/earth_day.jpg");
-    const nightTex = loader.load("/textures/earth_night.png");
-    const specTex = loader.load("/textures/earth_specular.jpg");
-    const cloudTex = loader.load("/textures/earth_clouds.png");
+    let dayReady = false;
+    const dayTex = loader.load("/textures/earth_day.webp", () => {
+      dayReady = true;
+    });
+    const nightTex = new THREE.Texture();
+    const specTex = new THREE.Texture();
+    const cloudTex = new THREE.Texture();
     dayTex.colorSpace = THREE.NoColorSpace;
     nightTex.colorSpace = THREE.NoColorSpace;
     dayTex.anisotropy = mobile ? 2 : 8;
     nightTex.anisotropy = mobile ? 2 : 8;
+    let extrasStarted = false;
+    const loadExtras = () => {
+      if (extrasStarted) return;
+      extrasStarted = true;
+      loader.load("/textures/earth_night.webp", (texture) => {
+        texture.colorSpace = THREE.NoColorSpace;
+        texture.anisotropy = mobile ? 2 : 8;
+        nightTex.image = texture.image;
+        nightTex.needsUpdate = true;
+      });
+      loader.load("/textures/earth_specular.webp", (texture) => {
+        specTex.image = texture.image;
+        specTex.needsUpdate = true;
+      });
+      loader.load("/textures/earth_clouds.webp", (texture) => {
+        cloudTex.image = texture.image;
+        cloudTex.needsUpdate = true;
+      });
+    };
 
     const glowCanvas = document.createElement("canvas");
-    glowCanvas.width = 1024;
-    glowCanvas.height = 512;
+    glowCanvas.width = mobile ? 512 : 1024;
+    glowCanvas.height = mobile ? 256 : 512;
     const glowTex = new THREE.CanvasTexture(glowCanvas);
     glowTex.colorSpace = THREE.NoColorSpace;
     glowTex.needsUpdate = true;
@@ -1593,6 +1618,11 @@ export function GlobeCanvas({
 
       controls.update();
       renderer.render(scene, camera);
+      if (!readySent && dayReady) {
+        readySent = true;
+        stateRef.current.onReady?.();
+        loadExtras();
+      }
     };
     tick();
 

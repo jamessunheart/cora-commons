@@ -33,6 +33,8 @@ test("the fire, lit path, table, and quiet seat sit on the walkable beach", () =
 test("fixed screenshot cameras and mobile budgets are named", () => {
   assert.equal(SHORE_CAMERAS.desktop.width, 1280);
   assert.equal(SHORE_CAMERAS.phone.width, 390);
+  assert.equal(SHORE_CAMERAS.phone.fov > SHORE_CAMERAS.desktop.fov, true);
+  assert.equal(SHORE_CAMERAS.phone.position[1] < SHORE_CAMERAS.desktop.position[1], true);
   assert.equal(SHORE_BUDGET.mobileFirstLoadMs, 3000);
   assert.equal(SHORE_BUDGET.maxTextureSize <= 256, true);
 });
@@ -41,7 +43,14 @@ test("the shore stays lazy and the fixed cameras are wired", () => {
   const app = readFileSync("src/components/EarthApp.tsx", "utf8");
   const shore = readFileSync("src/components/HostShore.tsx", "utf8");
   assert.equal(app.includes('dynamic(() => import("@/components/HostShore")'), true);
+  assert.equal(app.includes('dynamic(() => import("@/components/GlobeCanvas")'), true);
+  assert.equal(readFileSync("src/components/AppBoot.tsx", "utf8").includes('import("@/components/GlobeCanvas")'), true);
+  assert.equal(readFileSync("src/components/GlobeCanvas.tsx", "utf8").includes("loadExtras"), true);
   assert.equal(app.includes('params.get("shore") === "1"'), true);
   assert.equal(shore.includes("SHORE_CAMERAS[shot]"), true);
   assert.equal(shore.includes("/draco/"), true);
+  assert.equal(shore.includes("ACESFilmicToneMapping"), true);
+  assert.equal(readFileSync("src/components/GlobeCanvas.tsx", "utf8").includes("/textures/earth_day.webp"), true);
+  assert.equal(statSync("public/textures/earth_day.webp").size < 80000, true);
+  assert.equal(statSync("public/textures/globe_poster.webp").size < 30000, true);
 });

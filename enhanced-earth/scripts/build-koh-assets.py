@@ -67,7 +67,7 @@ def cube(name, loc, scale, mat):
     obj = bpy.context.active_object
     obj.name = name
     obj.scale = scale
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     return link(obj, mat)
 
 
@@ -85,6 +85,22 @@ def cone(name, loc, radius, depth, mat, verts=7):
     return link(obj, mat)
 
 
+def leaf(name, loc, length, width, rot, mat):
+    mesh = bpy.data.meshes.new(name)
+    half = width * 0.5
+    mesh.from_pydata(
+        [(0.0, 0.0, 0.0), (length * 0.42, half, 0.0), (length, 0.0, 0.0), (length * 0.42, -half, 0.0)],
+        [],
+        [(0, 1, 2, 3)],
+    )
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = loc
+    obj.rotation_euler = rot
+    return link(obj, mat)
+
+
 def ico(name, loc, radius, mat, subdiv=1):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=radius, location=loc)
     obj = bpy.context.active_object
@@ -92,14 +108,27 @@ def ico(name, loc, radius, mat, subdiv=1):
     return link(obj, mat)
 
 
+def apply_mesh_transforms():
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in list(bpy.context.scene.objects):
+        if obj.type != "MESH":
+            continue
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+        obj.select_set(False)
+
+
 def join_selected(name):
+    apply_mesh_transforms()
     bpy.ops.object.select_all(action="SELECT")
     bpy.context.view_layer.objects.active = bpy.context.selected_objects[0]
     bpy.ops.object.join()
     obj = bpy.context.active_object
     obj.name = name
-    bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
     bpy.context.scene.cursor.location = (0, 0, 0)
+    bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+    obj.rotation_euler = (0, 0, 0)
     return obj
 
 
@@ -125,21 +154,69 @@ def export(name):
 
 def palm():
     trunk = material("trunk", PALETTE["trunk"])
-    leaf = material("palm", PALETTE["palm"])
+    band = material("trunk_band", (0.33, 0.20, 0.11, 1))
+    frond_mat = material("palm", PALETTE["palm"])
     dark = material("palm_dark", PALETTE["palm_dark"])
-    cylinder("trunk", (0, 0, 1.5), 0.12, 3.0, trunk, 6)
-    for i in range(6):
-        angle = i * math.tau / 6
-        frond = cone("frond", (math.cos(angle) * 0.7, math.sin(angle) * 0.7, 3.15), 0.18, 1.5, leaf if i % 2 == 0 else dark, 5)
-        frond.rotation_euler = (math.radians(68), 0, angle)
+    for i in range(8):
+        t = i / 7
+        bend = math.sin(t * 1.25) * 0.42
+        z = 0.16 + i * 0.34
+        radius = 0.15 - t * 0.045
+        piece = cylinder("trunk", (bend, 0.02 * i, z), radius, 0.38, trunk if i % 2 == 0 else band, 7)
+        piece.rotation_euler = (math.radians(4), math.radians(-11 + i * 2.4), math.radians(i * 3))
+    crown_x = math.sin(1.25) * 0.42
+    crown_z = 2.82
+    for i in range(9):
+        angle = i * math.tau / 9 + 0.18
+        outward = (math.cos(angle), math.sin(angle))
+        side = (-math.sin(angle), math.cos(angle))
+        reach = 0.08
+        lift = 0.12
+        for seg, (length, width, droop) in enumerate((
+            (0.52, 0.55, 18),
+            (0.58, 0.62, 34),
+            (0.54, 0.5, 50),
+            (0.4, 0.32, 64),
+        )):
+            pitch = math.radians(droop)
+            frond = leaf(
+                "frond",
+                (crown_x + outward[0] * reach, outward[1] * reach, crown_z + lift),
+                length,
+                width,
+                (0.0, pitch, angle),
+                frond_mat if (i + seg) % 2 == 0 else dark,
+            )
+            for sign in (-1, 1):
+                leaflet = leaf(
+                    "leaflet",
+                    (
+                        crown_x + outward[0] * (reach + length * 0.38) + side[0] * sign * 0.02,
+                        outward[1] * (reach + length * 0.38) + side[1] * sign * 0.02,
+                        crown_z + lift - 0.02,
+                    ),
+                    length * 0.42,
+                    width * 0.28,
+                    (math.radians(sign * 28), pitch + math.radians(8), angle + sign * 0.55),
+                    dark if sign < 0 else frond_mat,
+                )
+            reach += math.cos(pitch) * length * 0.78
+            lift -= math.sin(pitch) * length * 0.72
     join_selected("palm")
 
 
 def bamboo_hut():
     wall = material("bamboo", PALETTE["bamboo"])
     roof = material("thatch", PALETTE["thatch"])
+    dark = material("thatch_dark", (0.48, 0.30, 0.14, 1))
     cube("hut", (0, 0, 0.7), (1.6, 1.3, 1.4), wall)
-    cone("roof", (0, 0, 1.85), 1.35, 1.1, roof, 4)
+    cone("roof", (0, 0, 1.92), 1.85, 1.55, roof, 8)
+    cone("thatch_layer", (0, 0, 2.18), 1.45, 1.05, dark, 8)
+    cone("thatch_cap", (0, 0, 2.62), 0.7, 0.55, roof, 7)
+    for i in range(12):
+        angle = i * math.tau / 12
+        fringe = cone("fringe", (math.cos(angle) * 1.28, math.sin(angle) * 1.28, 1.38), 0.11, 0.52, dark if i % 2 == 0 else roof, 4)
+        fringe.rotation_euler = (math.radians(124), 0, angle)
     join_selected("bamboo-hut")
 
 
@@ -191,7 +268,7 @@ def rock():
     stone = material("stone", PALETTE["stone"])
     obj = ico("rock", (0, 0, 0.28), 0.42, stone, 1)
     obj.scale = (1.2, 0.9, 0.7)
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     join_selected("rock")
 
 
@@ -208,7 +285,7 @@ def crystal():
     gem = material("crystal", PALETTE["crystal"], emit=1.2)
     obj = ico("crystal", (0, 0, 0.55), 0.38, gem, 0)
     obj.scale = (0.7, 0.7, 1.3)
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     join_selected("crystal")
 
 
@@ -250,13 +327,13 @@ def wayfinder():
     cloth = material("cloth", PALETTE["cloth"])
     scarf = material("scarf", PALETTE["scarf"])
     parts = [
-        cube("Body", (0, 0, 0.95), (0.38, 0.24, 0.55), cloth),
-        ico("Head", (0, 0, 1.42), 0.18, skin, 1),
-        cube("Scarf", (0, 0, 1.22), (0.42, 0.28, 0.08), scarf),
-        cube("ArmL", (-0.28, 0, 0.95), (0.1, 0.1, 0.46), cloth),
-        cube("ArmR", (0.28, 0, 0.95), (0.1, 0.1, 0.46), cloth),
-        cube("LegL", (-0.1, 0, 0.38), (0.12, 0.12, 0.7), cloth),
-        cube("LegR", (0.1, 0, 0.38), (0.12, 0.12, 0.7), cloth),
+        cube("Body", (0, 0, 0.98), (0.34, 0.22, 0.5), cloth),
+        ico("Head", (0, 0, 1.46), 0.17, skin, 1),
+        cube("Scarf", (0, 0, 1.24), (0.4, 0.26, 0.1), scarf),
+        cube("ArmL", (-0.26, 0, 0.96), (0.09, 0.09, 0.48), cloth),
+        cube("ArmR", (0.26, 0, 0.96), (0.09, 0.09, 0.48), cloth),
+        cube("LegL", (-0.09, 0, 0.38), (0.1, 0.1, 0.68), cloth),
+        cube("LegR", (0.09, 0, 0.38), (0.1, 0.1, 0.68), cloth),
     ]
     for part in parts:
         part.select_set(True)

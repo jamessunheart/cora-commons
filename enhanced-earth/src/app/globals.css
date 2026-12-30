@@ -34,6 +34,15 @@ button, input, select { font: inherit; color: inherit; }
   inset: 0;
 }
 
+.globe-poster {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(circle at 50% 46%, rgba(232, 194, 122, 0.28), transparent 34%),
+    #07060c url("/textures/globe_poster.webp") center / min(72vw, 520px) auto no-repeat;
+}
+
 .globe-labels {
   position: absolute;
   inset: 0;
@@ -125,8 +134,10 @@ button, input, select { font: inherit; color: inherit; }
 .lit-path-invite p { margin: 0 0 8px; }
 
 .shore {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100dvh;
   z-index: 30;
   background: #f0c9a0;
 }
@@ -158,13 +169,14 @@ button, input, select { font: inherit; color: inherit; }
   position: absolute;
   left: 0;
   top: 0;
-  padding: 3px 8px;
+  padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(8, 7, 12, 0.72);
+  background: rgba(8, 7, 12, 0.62);
   color: #f7f1e6;
-  font-size: 12px;
+  font-size: 9px;
+  letter-spacing: 0.01em;
   white-space: nowrap;
-  transform: translate(-50%, -120%);
+  transform: translate(-50%, -140%);
 }
 
 .shore-canvas,

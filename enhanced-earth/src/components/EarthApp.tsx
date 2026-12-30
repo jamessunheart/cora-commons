@@ -2,15 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { GlobeCanvas, type GlobeLayer } from "@/components/GlobeCanvas";
+import type { GlobeLayer } from "@/components/GlobeCanvas";
 import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById } from "@/lib/game";
 import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoints, workYield } from "@/lib/simulation";
 import { builderRibbonOn, hallGlowOn } from "@/lib/mechanics";
-import { FoundersGallery } from "@/components/FoundersGallery";
-import { LitPathView } from "@/components/LitPathView";
 import { LIT_PATH_CENTER, LIT_PATH_SENTENCE } from "@/lib/litPath";
-import { FirstPath } from "@/components/FirstPath";
-import { HostQr } from "@/components/HostQr";
 import { HOST_KINDS } from "@/lib/hostRules";
 import { PARCEL_BUILD_POINTS, PARCEL_SHARE_POINTS } from "@/lib/parcelRules";
 import { setAmbientOn } from "@/lib/ambient";
@@ -19,7 +15,15 @@ import { readAgreement, saveAgreement } from "@/lib/agreement";
 import { cleanBuilderInvite } from "@/lib/firstPathRules";
 import type { WorldSnapshot } from "@/lib/types";
 
+const FoundersGallery = dynamic(() => import("@/components/FoundersGallery").then((mod) => mod.FoundersGallery), { ssr: false });
+const LitPathView = dynamic(() => import("@/components/LitPathView").then((mod) => mod.LitPathView), { ssr: false });
+const GlobeCanvas = dynamic(() => import("@/components/GlobeCanvas").then((mod) => mod.GlobeCanvas), {
+  ssr: false,
+  loading: () => <div className="globe-poster" aria-hidden="true" />,
+});
 const HostShore = dynamic(() => import("@/components/HostShore").then((mod) => mod.HostShore), { ssr: false });
+const HostQr = dynamic(() => import("@/components/HostQr").then((mod) => mod.HostQr), { ssr: false });
+const FirstPath = dynamic(() => import("@/components/FirstPath").then((mod) => mod.FirstPath), { ssr: false });
 
 type RealQuestView = {
   quests: { id: string; number: number; title: string; reward: number; lat: number; lng: number; place: string; url: string; open: boolean; lit: boolean; builderName: string | null }[];
@@ -57,6 +61,7 @@ const EMPTY_FUND = { points: 0, credits: 0, operatorPoints: 0 };
 export function EarthApp() {
   const [world, setWorld] = useState<WorldSnapshot | null>(null);
   const [ready, setReady] = useState(false);
+  const [globeReady, setGlobeReady] = useState(false);
   const [error, setError] = useState("");
   const [layer, setLayer] = useState<GlobeLayer>("enhanced");
   const [showParcels, setShowParcels] = useState(true);
@@ -249,6 +254,7 @@ export function EarthApp() {
   }, [replayAt, buildersLive]);
 
   useEffect(() => {
+    if (!globeReady) return;
     let stop = false;
     async function loadBuilders() {
       const response = await fetch("/api/builders-live");
@@ -261,9 +267,10 @@ export function EarthApp() {
       stop = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [globeReady]);
 
   useEffect(() => {
+    if (!globeReady) return;
     let stop = false;
     async function loadQuests() {
       const response = await fetch("/api/real-quests");
@@ -276,7 +283,7 @@ export function EarthApp() {
       stop = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [globeReady]);
 
   useEffect(() => {
     if (!world?.avatar?.playForMe) return;
@@ -416,7 +423,9 @@ export function EarthApp() {
 
   return (
     <main className={`${panelOpen ? "app panel-open" : "app"}${showFirstPath ? " first-visit" : ""}`}>
+      {!globeReady && <div className="globe-poster" aria-hidden="true" />}
       <GlobeCanvas
+        onReady={() => setGlobeReady(true)}
         layer={layer}
         player={
           live
