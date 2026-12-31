@@ -164,3 +164,57 @@ test("no pictures means no speed, not a made-up one", () => {
   assert.deepEqual(speedOf([]), { seconds: 0, fps: 0, longest: 0, enough: false });
   assert.equal(newCheck([]).state().phase, "done");
 });
+
+// Astra's four points, 31 Dec 2026, 8:24 AM: what must never be called good.
+test("one place missing from the scene, and there is no round and no pass", () => {
+  for (const id of ROUND) {
+    const c = newCheck(scene.places.filter((p) => p.id !== id));
+    assert.equal(c.frame(0, { x: 0, z: 0 }, null), null, id);
+    const r = c.end();
+    assert.equal(r.why, "no places", id);
+    assert.deepEqual([verdict(r, "phone", false).state, verdict(r, "phone", false).counts], ["part", false], id);
+  }
+});
+
+/** Goes away as soon as the leave step begins, before any walk, as often as the check asks. */
+const leaveTooEarly = (c: Check, w: World) => { if (c.state().phase === "leave") { assert.equal(c.state().asking, false); c.hide(); w.going = null; w.t += 5000; c.back(); } };
+
+test("leaving before you are being walked proves nothing: it asks again, and then says not tried", () => {
+  const early = walk(16, (c, w) => { stopTap(c, w); holdAndLift(c, w); leaveTooEarly(c, w); }).r;
+  assert.equal(early.leave, "not tried");
+  assert.deepEqual([verdict(early, "phone", false).state, verdict(early, "phone", false).counts], ["part", false]);
+  let first = true;
+  const again = walk(16, (c, w) => { stopTap(c, w); holdAndLift(c, w); if (c.state().phase === "leave" && first) { first = false; leaveTooEarly(c, w); } else leaveAndReturn(c, w); }).r;
+  assert.equal(again.leave, "stood still"); // a second, real try counts
+});
+
+test("a walk that is going nowhere is not one to leave from", () => {
+  let stuck: { x: number; z: number } | null = null;
+  const { r } = walk(50, (c, w) => { stopTap(c, w); holdAndLift(c, w); if (c.state().phase === "leave") { stuck ??= w.at; w.at = stuck; assert.equal(c.state().asking, false); } });
+  assert.notEqual(stuck, null);
+  assert.equal(r.leave, "not tried");
+  assert.equal(verdict(r, "phone", false).state, "part");
+});
+
+test("one freeze of over a second is a fix, at any step, and the exact wait is shown", () => {
+  for (const step of ["walk", "lift", "leave", "watch"]) {
+    let froze = false;
+    const { r } = walk(20, (c, w) => { if (!froze && w.t > 3000 && c.state().phase === step) { froze = true; w.t += 5000; } tapWhenAsked(c, w); });
+    assert.equal(froze, true, step);
+    assert.equal(r.longest, 5020, step);
+    const v = verdict(r, "phone", false);
+    assert.deepEqual([v.state, v.speed, v.head], ["fix", "It froze", "The picture froze on this phone"], step);
+    assert.match(lines(r, { ...about, device: "phone" })[0], /longest wait 5\.020/, step);
+  }
+});
+
+test("a freeze or a trip away is not taken for watching", () => {
+  let hidden = false;
+  const { c } = walk(16, (check, w) => {
+    stopTap(check, w);
+    if (check.state().phase === "watch" && !hidden) { hidden = true; check.hide(); w.t += 10000; check.back(); check.frame(w.t, w.at, null); assert.equal(check.state().phase, "watch"); }
+    else if (check.state().phase === "lift") { check.skip(); check.skip(); }
+  });
+  assert.equal(hidden, true);
+  assert.equal(c.end().longest < 100, true);
+});

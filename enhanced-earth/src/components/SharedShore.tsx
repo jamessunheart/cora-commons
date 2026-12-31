@@ -298,7 +298,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
     const check = mountCheck({
       host: shore, places, where: "in the web version", loadMs: openedIn.current,
       goTo: (id: string) => { open.goTo(id); goingTo.current = id; setGoing(open.village.data.info[id]?.[0] ?? "the next place"); },
-      going: () => open.going(), at: () => open.at(), stats: () => open.stats(), pad: ".shore-pad button",
+      going: () => open.going(), stop: () => { open.stop(); goingTo.current = null; setGoing(null); }, at: () => open.at(), stats: () => open.stats(), pad: ".shore-pad button",
     });
     checking.current = check;
     return () => { check.close(); checking.current = null; };

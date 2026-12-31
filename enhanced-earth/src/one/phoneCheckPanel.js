@@ -1,6 +1,6 @@
 // One World: the phone check on screen. By Claude, 31 Dec 2026. MIT. The rules are in phoneCheck.js.
 // The same panel works in the web version and on the village page. Nothing leaves the page unless the player taps a button that says so.
-//   const c = mountCheck({ host, places, where, goTo, going, at, stats, loadMs, send, pad, holdText });   c.halt("button" | "left")   c.running()   c.close()
+//   const c = mountCheck({ host, places, where, goTo, going, stop, at, stats, loadMs, send, pad, holdText });   c.halt("button" | "left")   c.running()   c.close()
 import { deviceKind, lines, newCheck, verdict, whyText } from "./phoneCheck.js";
 
 const CSS = `
@@ -13,10 +13,11 @@ const CSS = `
 
 const KEYS = ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"];
 
-/** pad is a selector for the walking buttons or stick, and holdText tells the player to hold it. While they are needed, host has data-pchk-hold.
+/** stop() stands the player still. The check calls it only for a walk it started itself.
+ * pad is a selector for the walking buttons or stick, and holdText tells the player to hold it. While they are needed, host has data-pchk-hold.
  * send(text, state) may be left out. It runs only when the player taps "Send to the builders".
  * @param {any} o @returns {{ halt(by: string): void, running(): boolean, close(): void }} */
-export function mountCheck({ host, places, where, goTo, going, at, stats, loadMs = 0, send = null, pad = "", holdText = "Hold Ahead" }) {
+export function mountCheck({ host, places, where, goTo, going, stop, at, stats, loadMs = 0, send = null, pad = "", holdText = "Hold Ahead" }) {
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const about = { touch: matchMedia("(pointer: coarse)").matches, width: screen.width, height: screen.height }, held = deviceKind(about), device = deviceKind({ ...about, driven: navigator.webdriver });
   const open = el("button", { type: "button", className: "pchk-open", textContent: held === "computer" ? "Check the speed" : `Check this ${held}` });
@@ -24,20 +25,22 @@ export function mountCheck({ host, places, where, goTo, going, at, stats, loadMs
   strip.setAttribute("role", "status"); card.tabIndex = -1;
   const root = el("div", { className: "pchk" }, el("style", { textContent: CSS }), open, strip, card); host.append(root);
   const nameOf = Object.fromEntries(places.map((p) => [p.id, p.name]));
-  let check = null, on = true, shown = "", finger = null;
-  const said = el("span"), skip = el("button", { type: "button", className: "quiet", textContent: "Skip this step", hidden: true, onclick: () => check?.skip() }); strip.append(said, skip);
+  let check = null, on = true, shown = "", finger = null, own = null;
+  const letGo = () => { if (own && going() === own) stop(); own = null; }; // a walk you chose yourself goes on
+  const said = el("span"), skip = el("button", { type: "button", className: "quiet", textContent: "Skip this step", hidden: true, onclick: () => { check?.skip(); letGo(); } }); strip.append(said, skip);
 
   const show = () => {
     const s = check.state(), mine = s.phase === "lift" || s.phase === "leave" || s.phase === "away", text = s.phase === "walk" ? (s.asking ? "Tap Stop walking now" : `Just watch. Walk ${s.leg + 1} of ${s.of}${nameOf[s.to] ? `: ${nameOf[s.to]}` : ""}`)
       : s.phase === "watch" ? "Watching that you stand still…" : s.phase === "lift" ? (s.holding ? (s.enough ? "Now let go" : "Keep holding…") : `${holdText} to walk, then let go`)
-        : held === "computer" ? "Open another tab, then come back" : "Go to your home screen, then come back here";
-    if (text !== shown) { shown = said.textContent = text; strip.classList.toggle("ask", s.asking || mine); skip.hidden = !mine || s.holding; }
+        : s.phase === "leave" && !s.asking ? (s.again ? "That was a little early. Walking again first…" : "Walking a little first…")
+          : held === "computer" ? "Open another tab, then come back" : "Go to your home screen, then come back here";
+    if (text !== shown) { shown = said.textContent = text; strip.classList.toggle("ask", s.asking || s.phase === "lift" || s.phase === "away"); skip.hidden = !mine || s.holding; }
     host.toggleAttribute("data-pchk-hold", s.phase === "lift" || (s.phase === "watch" && s.what === "lift"));
   };
   const tick = (t) => {
     if (!on || !check) return;
-    const go = check.frame(t, at(), going()); if (go) goTo(go);
-    if (check.state().phase === "done") { const r = check.end(); check = null; strip.hidden = true; host.removeAttribute("data-pchk-hold"); ask(r); return; }
+    const go = check.frame(t, at(), going()); if (go) { own = go; goTo(go); }
+    if (check.state().phase === "done") { const r = check.end(); check = null; letGo(); strip.hidden = true; host.removeAttribute("data-pchk-hold"); ask(r); return; }
     show(); requestAnimationFrame(tick);
   };
   // Our own ears for the finger, apart from the walking buttons: if they miss the lift, the drift shows it.
@@ -65,5 +68,5 @@ export function mountCheck({ host, places, where, goTo, going, at, stats, loadMs
       el("div", { className: "pchk-row" }, ...(pass ? [pass] : []), copy, button("Try again", start, "quiet"), button("Close", shut, "quiet")), note);
   }
   open.onclick = start;
-  return { halt: (by) => { if (check) check.halt(by); }, running: () => Boolean(check), close: () => { on = false; for (const [at, name, does] of ears) at.removeEventListener(name, does, true); host.removeAttribute("data-pchk-hold"); root.remove(); } };
+  return { halt: (by) => { if (check) check.halt(by); }, running: () => Boolean(check), close: () => { on = false; if (check) { check = null; letGo(); } for (const [at, name, does] of ears) at.removeEventListener(name, does, true); host.removeAttribute("data-pchk-hold"); root.remove(); } };
 }
