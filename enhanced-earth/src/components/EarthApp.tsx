@@ -7,7 +7,7 @@ import { worldTreeOn } from "../../mechanics/world-tree/index.ts";
 import type { GlobeLayer } from "@/components/GlobeCanvas";
 import { CONTRIBUTIONS, EXAMPLE_AVATARS, REGIONS, contributionById, regionById } from "@/lib/game";
 import { futureImpact, lapseView, LEVELS, PILLARS, simulatedFutures, stageForPoints, workYield } from "@/lib/simulation";
-import { builderRibbonOn, hallGlowOn, sitDownOn, tideLineOn } from "@/lib/mechanics";
+import { builderRibbonOn, hallGlowOn, livingPeopleOn, sitDownOn, tideLineOn } from "@/lib/mechanics";
 import { LIT_PATH_CENTER, LIT_PATH_SENTENCE } from "@/lib/litPath";
 import { HOST_KINDS } from "@/lib/hostRules";
 import { PARCEL_BUILD_POINTS, PARCEL_SHARE_POINTS } from "@/lib/parcelRules";
@@ -763,6 +763,7 @@ export function EarthApp() {
           shot={shoreShot}
           tideLine={tideLineOn(world?.builders?.flags ?? {})}
           sitDown={sitDownOn(world?.builders?.flags ?? {})}
+          livingPeople={livingPeopleOn(world?.builders?.flags ?? {})}
           onUnavailable={() => setSharedMissing(true)}
           onClose={() => {
             setShoreOpen(false);

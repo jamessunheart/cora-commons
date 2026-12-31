@@ -24,6 +24,7 @@ type Place = { id: string; name: string; says: string };
 type Name = { id: string; name: string; x: number; y: number; w: number; h: number; d: number };
 type Spot = Place & { d: number; sx: number; sy: number; seen: boolean };
 type Seat = { id: string; byFire: boolean };
+const maker = (living: boolean) => (three: unknown, look: object) => person(three, { ...look, living });
 type Village = {
   move(x: number, y: number): void;
   turn(dx: number, dy: number): void;
@@ -35,6 +36,7 @@ type Village = {
   seat(): Seat | null;
   sit(): Seat | null;
   stand(): void;
+  dress(look: { living: boolean }): void;
   jump(id: string): void;
   close(): void;
   stats(): { missing: string[]; fps?: number; shadows?: boolean; light?: boolean };
@@ -47,9 +49,9 @@ type RecordRow = { name?: string; status?: string; piece?: string; time?: string
 const SIGN = "koh-phangan/welcome-gate/sign";
 const FIRE = "koh-phangan/welcome-circle";
 
-export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, onClose, onUnavailable }: {
+export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, livingPeople = false, onClose, onUnavailable }: {
   joyMoments?: unknown; parcels?: unknown; builders?: unknown; structures?: unknown; builds?: unknown;
-  soundOn: boolean; shot: "desktop" | "phone" | null; tideLine?: boolean; sitDown?: boolean; onClose: () => void;
+  soundOn: boolean; shot: "desktop" | "phone" | null; tideLine?: boolean; sitDown?: boolean; livingPeople?: boolean; onClose: () => void;
   /** Called when the scene or any of its 3D pieces is not there, so the caller can show the earlier shore. */
   onUnavailable?: () => void;
 }) {
@@ -87,6 +89,11 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
     tideNow.current.state = next;
     setTide(next);
   });
+
+  // The world's switches can arrive after the village has opened, so people change where they stand.
+  const livingNow = useRef(livingPeople);
+  const dressAll = useRef<(() => void) | null>(null);
+  useEffect(() => { if (livingNow.current === livingPeople) return; livingNow.current = livingPeople; dressAll.current?.(); }, [livingPeople]);
 
   useEffect(() => {
     const el = host.current;
@@ -139,8 +146,9 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
       }
     };
     const debug = process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).get("debug") === "1";
+    const dressed = livingNow.current;
     openVillage({
-      THREE, GLTFLoader, host: el, base: "/one/",
+      THREE, GLTFLoader, host: el, base: "/one/", look: { living: livingNow.current },
       privateAssets: PRIVATE_ASSET_ROUTE,
       debug,
       onNear: (place: Place | null) => {
@@ -199,7 +207,9 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
       stopTide = mountTide(THREE, opened.village, tideNow, tideDo, shot);
       const rows = await loadRecord();
       if (gone) return;
-      const figures = drawBuilders({ THREE, village: opened.village, person });
+      const figures = drawBuilders({ THREE, village: opened.village, at: () => opened.at(), person: maker(livingNow.current) });
+      dressAll.current = () => { opened.dress({ living: livingNow.current }); figures.dress(maker(livingNow.current)); };
+      if (dressed !== livingNow.current) dressAll.current(); // the switch arrived while the village was opening
       let seats: VillageEvent[] = [], work: VillageEvent[] = [];
       const loadWork = async () => {
         try {
@@ -262,7 +272,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
       if (shot) opened.shot(shot === "phone" ? "arrival_phone" : "arrival");
       setState("ready");
       const close = opened.close.bind(opened);
-      opened.close = () => { window.clearInterval(tick); window.clearInterval(refresh); window.clearInterval(reread); rounds.current = null; stopTide(); close(); };
+      opened.close = () => { window.clearInterval(tick); window.clearInterval(refresh); window.clearInterval(reread); rounds.current = null; dressAll.current = null; stopTide(); close(); };
     }).catch(() => { if (gone) return; if (unavailable.current) unavailable.current(); else setState("failed"); });
     return () => {
       gone = true;

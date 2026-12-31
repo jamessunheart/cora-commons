@@ -2,10 +2,12 @@
 // The top half is plain rules with no drawing, so any version (Unreal too) can use them. The bottom half draws the figures.
 // It shows only what a builder wrote: a row in the Shared Record or a dated heading in the Builder Forum. It never guesses that someone is working.
 
+import { gaze, greet, HELLO, waving } from "./gait.js";
+
 export const BUILDERS = [
-  { id: "claude", name: "Claude", place: "koh-phangan/builders/claude", tone: "#e08a45", look: { top: "#d9803a", low: "#4b3a5e", hair: "#3a2418", skin: "#b9805a" } },
-  { id: "grok", name: "Grok", place: "koh-phangan/builders/grok", tone: "#4f8fd0", look: { top: "#3f7fc0", low: "#39424e", hair: "#1f1a18", skin: "#9b6a48" } },
-  { id: "astra", name: "Astra", place: "koh-phangan/builders/astra", tone: "#4fae6c", look: { top: "#46a062", low: "#5b4632", hair: "#5a3a22", skin: "#d3a07a" } },
+  { id: "claude", name: "Claude", place: "koh-phangan/builders/claude", tone: "#e08a45", look: { top: "#d9803a", low: "#4b3a5e", hair: "#3a2418", style: "bun", skin: "#b9805a" } },
+  { id: "grok", name: "Grok", place: "koh-phangan/builders/grok", tone: "#4f8fd0", look: { top: "#3f7fc0", low: "#39424e", hair: "#1f1a18", style: "short", skin: "#9b6a48" } },
+  { id: "astra", name: "Astra", place: "koh-phangan/builders/astra", tone: "#4fae6c", look: { top: "#46a062", low: "#5b4632", hair: "#5a3a22", style: "long", skin: "#d3a07a" } },
 ];
 export const FRESH_MINUTES = 45; // after this long without a word, "building" is no longer shown as current
 
@@ -71,8 +73,8 @@ export function latest(events, now, count = 14) { return events.filter((e) => e.
 export function ago(at, now) { const m = Math.max(0, Math.floor((now - at) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; }
 export function newsWord(e) { return { building: "started building", paused: "paused", joined: "took a seat", asked: "asked for", claimed: "took this on", submitted: "finished, waiting for a check", reviewed: e.verdict === "fix" ? "checked it and asked for a fix" : "checked it: pass", withdrawn: "took this back", revoked: "removed this", post: "wrote" }[e.kind] || e.kind; }
 
-/** Draws the three builders on the shared scene. person is the figure maker from window.js. */
-export function drawBuilders({ THREE: T, village: v, person }) {
+/** Draws the three builders on the shared scene. person is the figure maker from window.js. at says where the player stands, so living people can look at them. @param {any} options */
+export function drawBuilders({ THREE: T, village: v, person, at = () => null }) {
   const G = new T.Group(), all = {}; v.group.add(G);
   const cane = new T.MeshStandardMaterial({ color: "#c79a55", roughness: 0.8 }), plank = new T.MeshStandardMaterial({ color: "#8a5630", roughness: 0.9 }), rod = new T.CylinderGeometry(1, 1, 1, 7), box = new T.BoxGeometry(1, 1, 1);
   const pole = (g, a, b, r, m = cane) => { const A = new T.Vector3(...a), B = new T.Vector3(...b), d = B.clone().sub(A), o = new T.Mesh(rod, m); o.scale.set(r, d.length(), r); o.position.copy(A).addScaledVector(d, 0.5); o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()); o.castShadow = true; g.add(o); };
@@ -82,10 +84,17 @@ export function drawBuilders({ THREE: T, village: v, person }) {
     for (const o of parts) { const m = back.clone().multiply(o.matrixWorld), g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(m), c = o.material.color; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) C.push(c.r, c.g, c.b); }
     const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(N, 3)); g.setAttribute("color", new T.Float32BufferAttribute(C, 3)); parts.forEach((o) => o.removeFromParent()); const out = new T.Mesh(g, paint); out.castShadow = true; root.add(out); return out; };
   const meshes = (o) => o.children.filter((q) => q.isMesh);
+  // Gives someone their figure, or a new one while the village is open. The hammer goes into the right hand.
+  function clothe(o) {
+    const man = person(T, o.look), living = Boolean(man.userData.hand), limbs = man.children.filter((q) => q.isGroup); if (!living) { limbs.forEach((l, i) => { join(meshes(l), l).castShadow = i > 1; }); join(meshes(man), man); }
+    if (o.man) { o.hammer.removeFromParent(); o.man.removeFromParent(); o.man.traverse((q) => { if (q.isMesh) q.geometry.dispose(); }); }
+    o.hammer.rotation.x = living ? 0.75 : 0; o.hammer.position.y = living ? 0 : -0.56; (living ? man.userData.hand : limbs[1]).add(o.hammer);
+    o.body.add(man); o.man = man; o.arm = limbs[1]; o.living = living;
+  }
   function seat(b, home) {
     const spot = home || v.data.places.find((p) => p.id === b.place); if (!spot || all[b.id]) return;
     const g = new T.Group(); g.position.set(spot.x, v.height(spot.x, spot.z), spot.z); g.rotation.y = spot.yaw; G.add(g);
-    const body = new T.Group(); body.position.copy(g.position); body.rotation.y = spot.yaw; G.add(body); const man = person(T, b.look); body.add(man); const limbs = man.children.filter((o) => o.isGroup); limbs.forEach((l, i) => { join(meshes(l), l).castShadow = i > 1; }); join(meshes(man), man);
+    const body = new T.Group(); body.position.copy(g.position); body.rotation.y = spot.yaw; G.add(body);
     const ring = new T.Mesh(new T.RingGeometry(0.62, 0.78, 36), new T.MeshBasicMaterial({ color: b.tone, transparent: true, opacity: 0.8, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; body.add(ring);
     // The work site: a bamboo frame with a bench. It stands only while the builder says they are building or paused.
     const site = new T.Group(); site.position.set(0, 0, 1.75); g.add(site);
@@ -96,10 +105,10 @@ export function drawBuilders({ THREE: T, village: v, person }) {
     for (let i = 0; i < 4; i++) { const o = new T.Mesh(box, plank); o.scale.set(1.7, 0.05, 0.2); o.position.set(0, 2.27, 0.12 + i * 0.26); o.rotation.y = (i % 2 ? 1 : -1) * 0.03; o.castShadow = true; site.add(o); }
     const bench = new T.Mesh(box, plank); bench.scale.set(1.3, 0.1, 0.5); bench.position.set(0, 0.86, -0.95); bench.castShadow = true; site.add(bench); for (const x of [-0.55, 0.55]) pole(site, [x, 0, -0.95], [x, 0.84, -0.95], 0.04);
     join(meshes(site), site);
-    const arm = limbs[1], hammer = new T.Group(); pole(hammer, [0, 0, 0], [0, 0, 0.34], 0.018, plank); const head = new T.Mesh(box, new T.MeshStandardMaterial({ color: "#5d6266", roughness: 0.5 })); head.scale.set(0.07, 0.15, 0.07); head.position.z = 0.34; hammer.add(head); hammer.add(head); join(meshes(hammer), hammer); hammer.position.y = -0.56; arm.add(hammer);
+    const hammer = new T.Group(); pole(hammer, [0, 0, 0], [0, 0, 0.34], 0.018, plank); const head = new T.Mesh(box, new T.MeshStandardMaterial({ color: "#5d6266", roughness: 0.5 })); head.scale.set(0.07, 0.15, 0.07); head.position.z = 0.34; hammer.add(head); hammer.add(head); join(meshes(hammer), hammer);
     const cone = new T.CylinderGeometry(0.75, 0.75, 11, 28, 8, true), tone = new T.Color(b.tone), fade = []; for (let k = 0; k < cone.attributes.position.count; k++) { const u = 0.5 - cone.attributes.position.getY(k) / 11, f = Math.max(0, u) ** 2; fade.push(tone.r * f, tone.g * f, tone.b * f); } cone.setAttribute("color", new T.Float32BufferAttribute(fade, 3));
     const beam = new T.Mesh(cone, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false, toneMapped: false })); beam.position.y = 5.5; beam.visible = false; body.add(beam);
-    site.visible = hammer.visible = false; all[b.id] = { spot, home: { x: spot.x, z: spot.z, yaw: spot.yaw }, goal: null, body, man, arm, site, hammer, ring, beam, state: "quiet", flash: -99 };
+    site.visible = hammer.visible = false; all[b.id] = { spot, home: { x: spot.x, z: spot.z, yaw: spot.yaw }, goal: null, body, look: b.look, site, hammer, ring, beam, state: "quiet", flash: -99, hello: null }; clothe(all[b.id]);
   }
   BUILDERS.forEach((b) => seat(b));
   let clock = 0; const before = v.update;
@@ -107,11 +116,15 @@ export function drawBuilders({ THREE: T, village: v, person }) {
     for (const o of Object.values(all)) {
       const to = o.goal || o.home, dx = to.x - o.body.position.x, dz = to.z - o.body.position.z, far = Math.hypot(dx, dz), sp = far > 0.12 ? Math.min(3, far * 3) : 0;
       if (sp) { const k = Math.min(far, sp * dt); let q = v.walk({ x: o.body.position.x, z: o.body.position.z }, (dx / far) * k, (dz / far) * k); if (far < 1.2) q = { x: o.body.position.x + (dx / far) * k, z: o.body.position.z + (dz / far) * k }; o.body.position.x = q.x; o.body.position.z = q.z; o.spot.x = q.x; o.spot.z = q.z; }
-      const want = sp ? Math.atan2(dx, dz) : to.yaw; let e = want - o.body.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); o.body.rotation.y += e * Math.min(1, dt * 8); o.body.position.y = v.height(o.body.position.x, o.body.position.z);
-      o.man.userData.step(dt, sp, t); const atWork = o.state === "building" && !o.goal && !sp; o.hammer.visible = atWork;
-      if (o.speaking) o.arm.rotation.x = -0.9 - 0.35 * Math.sin(t * 5); else if (atWork) { const k = (t * 1.5) % 1; o.arm.rotation.x = k < 0.62 ? -0.75 - 1.15 * Math.sin((k / 0.62) * Math.PI * 0.5) : -1.9 + 1.15 * ((k - 0.62) / 0.38) ** 2; }
+      const atWork = o.state === "building" && !o.goal && !sp, you = o.living ? at() : null, there = you ? Math.hypot(you.x - o.body.position.x, you.z - o.body.position.z) : 99;
+      // Someone resting or paused turns to face you when you come near. At work they only look up.
+      const want = sp ? Math.atan2(dx, dz) : you && there < HELLO && !o.goal && !atWork ? Math.atan2(you.x - o.body.position.x, you.z - o.body.position.z) : to.yaw; let e = want - o.body.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); o.body.rotation.y += e * Math.min(1, dt * 8); o.body.position.y = v.height(o.body.position.x, o.body.position.z);
+      o.hammer.visible = atWork;
+      if (o.living) { const turn = sp ? null : gaze({ x: o.body.position.x, z: o.body.position.z, yaw: o.body.rotation.y }, you); o.hello = greet(o.hello, { far: there, here: o.state !== "quiet" && !sp, seen: turn !== null, t }); const wave = waving(o.hello, t); o.man.userData.step(dt, sp, t, { act: o.speaking ? "talk" : atWork && !wave ? "work" : null, wave, gaze: turn }); }
+      else o.man.userData.step(dt, sp, t);
+      if (o.living) { /* people.js moves the arms */ } else if (o.speaking) o.arm.rotation.x = -0.9 - 0.35 * Math.sin(t * 5); else if (atWork) { const k = (t * 1.5) % 1; o.arm.rotation.x = k < 0.62 ? -0.75 - 1.15 * Math.sin((k / 0.62) * Math.PI * 0.5) : -1.9 + 1.15 * ((k - 0.62) / 0.38) ** 2; }
       o.ring.material.opacity = o.state === "building" ? 0.55 + 0.4 * Math.sin(t * 3) ** 2 : o.state === "paused" ? 0.45 : 0.22;
       const f = t - o.flash; o.beam.visible = f < 9; if (o.beam.visible) o.beam.material.opacity = 0.32 * Math.min(1, f * 2) * Math.min(1, (9 - f) / 3);
     } };
-  return { set(id, state) { const o = all[id]; if (!o) return; o.state = state; o.site.visible = state !== "quiet"; }, seat, speak(id, on) { if (all[id]) all[id].speaking = !!on; }, gather(ids, centre) { for (const o of Object.values(all)) o.goal = null; if (!ids) return; const turn = [4.52, 6.09, 1.38, 0.54, 2.2, 5.36, 3.68]; ids.forEach((id, i) => { const o = all[id], a = turn[i % 7]; if (o) o.goal = { x: centre.x + Math.cos(a) * 2.05, z: centre.z + Math.sin(a) * 2.05, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) }; }); }, celebrate(id) { if (all[id]) all[id].flash = clock; }, all };
+  return { set(id, state) { const o = all[id]; if (!o) return; o.state = state; o.site.visible = state !== "quiet"; }, seat, dress(maker) { person = maker; Object.values(all).forEach(clothe); }, speak(id, on) { if (all[id]) all[id].speaking = !!on; }, gather(ids, centre) { for (const o of Object.values(all)) o.goal = null; if (!ids) return; const turn = [4.52, 6.09, 1.38, 0.54, 2.2, 5.36, 3.68]; ids.forEach((id, i) => { const o = all[id], a = turn[i % 7]; if (o) o.goal = { x: centre.x + Math.cos(a) * 2.05, z: centre.z + Math.sin(a) * 2.05, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) }; }); }, celebrate(id) { if (all[id]) all[id].flash = clock; }, all };
 }

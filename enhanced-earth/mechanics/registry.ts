@@ -11,6 +11,7 @@ import { mechanic as lucidCrossing } from "./lucid-crossing/index.ts";
 import { mechanic as openFirst } from "./open-first/index.ts";
 import { mechanic as recoveryCharge } from "./recovery-charge/index.ts";
 import { mechanic as sitDown } from "./sit-down/index.ts";
+import { mechanic as livingPeople } from "./living-people/index.ts";
 import { mechanic as songOfDay } from "./song-of-day/index.ts";
 import { mechanic as sparkLedger } from "./spark-ledger/index.ts";
 import { mechanic as tideLine } from "./tide-line/index.ts";
@@ -33,6 +34,7 @@ const REGISTERED = [
   sparkLedger,
   tideLine,
   sitDown,
+  livingPeople,
 ].map((mechanic) => registerMechanic(mechanic));
 
 export const MECHANICS: readonly RegisteredMechanic[] = REGISTERED;
