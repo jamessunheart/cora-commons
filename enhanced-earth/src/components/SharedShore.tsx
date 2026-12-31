@@ -14,6 +14,7 @@ import { conversation, startRounds } from "@/one/talk.js";
 import { checkText, lastCheck } from "@/one/check.js";
 import { clearNames, isTap, nameAt } from "@/one/names.js";
 import { freshPress, stopWhen } from "@/one/stop.js";
+import { sitLine } from "@/one/sit.js";
 import { ago, BUILDERS } from "@/one/builders.js";
 import { seatEvents, unread, type VillageEvent } from "@/lib/villageTalk";
 
@@ -22,6 +23,7 @@ import { seatEvents, unread, type VillageEvent } from "@/lib/villageTalk";
 type Place = { id: string; name: string; says: string };
 type Name = { id: string; name: string; x: number; y: number; w: number; h: number; d: number };
 type Spot = Place & { d: number; sx: number; sy: number; seen: boolean };
+type Seat = { id: string; byFire: boolean };
 type Village = {
   move(x: number, y: number): void;
   turn(dx: number, dy: number): void;
@@ -29,6 +31,10 @@ type Village = {
   goTo(id: string): void;
   going(): string | null;
   stop(): void;
+  seatNear(): Seat | null;
+  seat(): Seat | null;
+  sit(): Seat | null;
+  stand(): void;
   jump(id: string): void;
   close(): void;
   stats(): { missing: string[]; fps?: number; shadows?: boolean; light?: boolean };
@@ -41,9 +47,9 @@ type RecordRow = { name?: string; status?: string; piece?: string; time?: string
 const SIGN = "koh-phangan/welcome-gate/sign";
 const FIRE = "koh-phangan/welcome-circle";
 
-export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavailable }: {
+export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, onClose, onUnavailable }: {
   joyMoments?: unknown; parcels?: unknown; builders?: unknown; structures?: unknown; builds?: unknown;
-  soundOn: boolean; shot: "desktop" | "phone" | null; tideLine?: boolean; onClose: () => void;
+  soundOn: boolean; shot: "desktop" | "phone" | null; tideLine?: boolean; sitDown?: boolean; onClose: () => void;
   /** Called when the scene or any of its 3D pieces is not there, so the caller can show the earlier shore. */
   onUnavailable?: () => void;
 }) {
@@ -59,6 +65,9 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
   const [going, setGoing] = useState<string | null>(null);
   const [tapped, setTapped] = useState(false);
   const stopWalking = () => { village.current?.stop(); goingTo.current = null; setGoing(null); };
+  const [bench, setBench] = useState(false);
+  const [seat, setSeat] = useState<Seat | null>(null);
+  const sit = () => { const to = village.current?.sit(); if (to) { goingTo.current = to.id; setGoing("a seat"); } };
   const village = useRef<Village | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [near, setNear] = useState<Place | null>(null);
@@ -235,7 +244,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
         panels.current = [...(el.parentElement?.querySelectorAll(".shore-hud, .shore-builder, .shore-pad") ?? [])].map((panel) => panel.getBoundingClientRect()).filter((box) => box.width > 0)
           .map((box) => ({ left: box.left - edge.left, right: box.right - edge.left, top: box.top - edge.top, bottom: box.bottom - edge.top }));
       };
-      const tick = window.setInterval(() => { measure(); tideNow.current.at = opened.at(); rounds.current?.tick(); if (goingTo.current && !opened.going()) { goingTo.current = null; setGoing(null); } }, 200);
+      const tick = window.setInterval(() => { measure(); tideNow.current.at = opened.at(); rounds.current?.tick(); if (goingTo.current && !opened.going()) { goingTo.current = null; setGoing(null); } setSeat(opened.seat()); setBench(Boolean(opened.seatNear())); }, 200);
       const reread = window.setInterval(() => { if (!shot) void loadWork(); }, 300000);
       const refresh = window.setInterval(() => {
         void loadRecord().then((next) => { if (!gone) showRows(next); });
@@ -244,6 +253,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
         (window as unknown as { __shore?: unknown }).__shore = {
           stats: () => opened.stats(),
           at: () => opened.at(),
+          seat: () => opened.seat(),
           goTo: (id: string) => opened.goTo(id),
           jump: (id: string) => opened.jump(id),
           move: (x: number, y: number) => opened.move(x, y),
@@ -292,9 +302,10 @@ export function SharedShore({ soundOn, shot, tideLine = false, onClose, onUnavai
       {!shot && (
         <div className="shore-hud">
           <p className="eyebrow">{near ? near.name : "Koh Phangan shore"}</p>
-          <p role="status">{state === "failed" ? "The village could not open here. The globe still works." : state === "loading" ? "Flying down to the bay." : tideLine ? tideText(tide) : going ? `Walking to: ${going}.` : near ? near.says : "Follow the stone path."}</p>
+          <p role="status">{state === "failed" ? "The village could not open here. The globe still works." : state === "loading" ? "Flying down to the bay." : tideLine ? tideText(tide) : going ? `Walking to: ${going}.` : seat ? sitLine(seat) : near ? near.says : "Follow the stone path."}</p>
           {going && <p><button type="button" className="choice shore-stop" onClick={stopWalking}>Stop walking</button></p>}
-          {state === "ready" && !tapped && !tideLine && <p className="shore-hint">Tap a name to walk there.</p>}
+          {sitDown && !going && (seat || bench) && <p><button type="button" className="choice shore-sit" onClick={seat ? () => village.current?.stand() : sit}>{seat ? "Stand up" : "Sit down"}</button></p>}
+          {state === "ready" && !tapped && !seat && !tideLine && <p className="shore-hint">Tap a name to walk there.</p>}
           {tideLine && tide.stage === "asking" && (
             <p>
               <button type="button" className="choice" onClick={() => tideDo.current({ type: "carry" })}>Carry it to the bin</button>
