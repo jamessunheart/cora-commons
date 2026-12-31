@@ -337,6 +337,11 @@ button, input, select { font: inherit; color: inherit; }
 .shore-hud .shore-hint { margin: 6px 0 0; color: #ffe08a; }
 
 .shore-hud .shore-sit { min-height: 44px; }
+/* The phone check: its button stands clear of Globe and the walking buttons. */
+.shore[data-pchk-hold] .shore-pad button:first-child { background: #ffe08a; color: #12302f; font-weight: 700; }
+.shore .pchk { --pchk-left: 12px; --pchk-bottom: 16px; }
+@media (max-width: 700px) { .shore .pchk { --pchk-bottom: 72px; } .shore:not([data-pchk-hold]):has(.pchk-strip:not([hidden])) .shore-pad { visibility: hidden; } }
+
 .shore-hud .shore-stop { min-height: 44px; background: #ffe08a; color: #12302f; font-weight: 700; }
 
 .shore-canvas,

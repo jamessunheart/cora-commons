@@ -15,6 +15,7 @@ import { checkText, lastCheck } from "@/one/check.js";
 import { clearNames, isTap, nameAt } from "@/one/names.js";
 import { freshPress, stopWhen } from "@/one/stop.js";
 import { sitLine } from "@/one/sit.js";
+import { mountCheck } from "@/one/phoneCheckPanel.js";
 import { ago, BUILDERS } from "@/one/builders.js";
 import { seatEvents, unread, type VillageEvent } from "@/lib/villageTalk";
 
@@ -39,9 +40,9 @@ type Village = {
   dress(look: { living: boolean }): void;
   jump(id: string): void;
   close(): void;
-  stats(): { missing: string[]; fps?: number; shadows?: boolean; light?: boolean };
+  stats(): { missing: string[]; version?: string; standIns?: string[]; fps?: number; shadows?: boolean; light?: boolean };
   at(): { x: number; z: number };
-  village: { group: unknown; height(x: number, z: number): number; update(t: number): void; data: { places: { id: string; x: number; z: number }[] } };
+  village: { group: unknown; height(x: number, z: number): number; update(t: number): void; data: { info: Record<string, [string, string]>; places: { id: string; x: number; z: number }[] } };
 };
 type Box = { left: number; right: number; top: number; bottom: number };
 type RecordRow = { name?: string; status?: string; piece?: string; time?: string; seat?: string | null };
@@ -49,9 +50,9 @@ type RecordRow = { name?: string; status?: string; piece?: string; time?: string
 const SIGN = "koh-phangan/welcome-gate/sign";
 const FIRE = "koh-phangan/welcome-circle";
 
-export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, livingPeople = false, onClose, onUnavailable }: {
+export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, livingPeople = false, phoneCheck = false, onClose, onUnavailable }: {
   joyMoments?: unknown; parcels?: unknown; builders?: unknown; structures?: unknown; builds?: unknown;
-  soundOn: boolean; shot: "desktop" | "phone" | null; tideLine?: boolean; sitDown?: boolean; livingPeople?: boolean; onClose: () => void;
+  soundOn: boolean; shot: "desktop" | "phone" | null; tideLine?: boolean; sitDown?: boolean; livingPeople?: boolean; phoneCheck?: boolean; onClose: () => void;
   /** Called when the scene or any of its 3D pieces is not there, so the caller can show the earlier shore. */
   onUnavailable?: () => void;
 }) {
@@ -66,10 +67,12 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
   const goingTo = useRef<string | null>(null);
   const [going, setGoing] = useState<string | null>(null);
   const [tapped, setTapped] = useState(false);
-  const stopWalking = () => { village.current?.stop(); goingTo.current = null; setGoing(null); };
   const [bench, setBench] = useState(false);
   const [seat, setSeat] = useState<Seat | null>(null);
   const sit = () => { const to = village.current?.sit(); if (to) { goingTo.current = to.id; setGoing("a seat"); } };
+  const checking = useRef<{ halt(by: string): void; running(): boolean; close(): void } | null>(null);
+  const openedIn = useRef(0);
+  const stopWalking = () => { checking.current?.halt("button"); village.current?.stop(); goingTo.current = null; setGoing(null); };
   const village = useRef<Village | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [near, setNear] = useState<Place | null>(null);
@@ -98,6 +101,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
   useEffect(() => {
     const el = host.current;
     if (!el) return;
+    const openedAt = performance.now();
     let gone = false;
     let stopTide = () => {};
     const held = new Set<string>();
@@ -110,7 +114,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
     };
     const down = (event: KeyboardEvent) => { const key = event.key.toLowerCase(); if (way[key]) { event.preventDefault(); if (freshPress(event, held.has(key))) { held.add(key); push(); } } };
     const up = (event: KeyboardEvent) => { held.delete(event.key.toLowerCase()); push(); };
-    const still = () => { held.clear(); village.current?.stop(); goingTo.current = null; setGoing(null); };
+    const still = () => { checking.current?.halt("left"); held.clear(); village.current?.stop(); goingTo.current = null; setGoing(null); };
     let from: [number, number] | null = null;
     let began: { x: number; y: number; t: number } | null = null;
     const spot = (event: PointerEvent) => ({ x: event.clientX, y: event.clientY, t: event.timeStamp });
@@ -270,6 +274,7 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
         };
       }
       if (shot) opened.shot(shot === "phone" ? "arrival_phone" : "arrival");
+      openedIn.current = performance.now() - openedAt;
       setState("ready");
       const close = opened.close.bind(opened);
       opened.close = () => { window.clearInterval(tick); window.clearInterval(refresh); window.clearInterval(reread); rounds.current = null; dressAll.current = null; stopTide(); close(); };
@@ -283,6 +288,21 @@ export function SharedShore({ soundOn, shot, tideLine = false, sitDown = false, 
       village.current = null;
     };
   }, [shot]);
+
+  // The phone check walks you round and times the picture on this device. It sends nothing.
+  useEffect(() => {
+    const open = village.current;
+    const shore = host.current?.parentElement;
+    if (!phoneCheck || shot || state !== "ready" || !open || !shore) return;
+    const places = open.village.data.places.map((place) => ({ ...place, name: open.village.data.info[place.id]?.[0] }));
+    const check = mountCheck({
+      host: shore, places, where: "in the web version", loadMs: openedIn.current,
+      goTo: (id: string) => { open.goTo(id); goingTo.current = id; setGoing(open.village.data.info[id]?.[0] ?? "the next place"); },
+      going: () => open.going(), at: () => open.at(), stats: () => open.stats(), pad: ".shore-pad button",
+    });
+    checking.current = check;
+    return () => { check.close(); checking.current = null; };
+  }, [phoneCheck, shot, state]);
 
   useEffect(() => {
     setShoreAmbience(soundOn);

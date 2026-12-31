@@ -9,6 +9,7 @@ import { mechanic as hallGlow } from "./hall-glow/index.ts";
 import { mechanic as lanesWorkbooks } from "./lanes-workbooks/index.ts";
 import { mechanic as lucidCrossing } from "./lucid-crossing/index.ts";
 import { mechanic as openFirst } from "./open-first/index.ts";
+import { mechanic as phoneCheck } from "./phone-check/index.ts";
 import { mechanic as recoveryCharge } from "./recovery-charge/index.ts";
 import { mechanic as sitDown } from "./sit-down/index.ts";
 import { mechanic as livingPeople } from "./living-people/index.ts";
@@ -29,6 +30,7 @@ const REGISTERED = [
   dormancy,
   breathGate,
   recoveryCharge,
+  phoneCheck,
   openFirst,
   lucidCrossing,
   sparkLedger,
