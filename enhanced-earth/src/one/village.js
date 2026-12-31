@@ -4,6 +4,7 @@
 //   scene.add(v.group); scene.background = v.sky; scene.fog = v.fog; each frame: v.update(seconds);
 // v.height(x,z) gives the ground. v.walk(from,dx,dz) moves someone and stops at solid things and deep water. v.cameras holds the agreed camera spots.
 import { mergePieceMeshes } from "./pieceMesh.js";
+import { trunkAt, trunkSpots } from "./trunks.js";
 
 const STAND_IN = new Set(["world-tree", "lodge", "shared-table", "longtail-boat", "gate", "stall", "boulders", "palm"]);
 
@@ -107,15 +108,15 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
   const balls = [], far2 = [], trunks = [], r1 = rng(21), wood = C("wood");
   S.plants.jungle.forEach(([x, z, s, y]) => { const h = height(x, z), t = 3.1 * s, near = Math.hypot(x - 3, z) < 26; trunks.push({ x, y: h + t / 2 - 0.3, z, sx: 0.24 * s, sy: t + 0.6, ry: y, c: wood.clone().multiplyScalar(0.65 + r1() * 0.3) }); const c = r1(), P = near ? 5 : 3; for (let i = 0; i < P; i++) { const a = y + (i * 6.283) / Math.max(1, P - 1), q = i ? 1.35 * s : 0; (near ? balls : far2).push({ x: x + Math.cos(a) * q, y: h + t + (i ? r1() * 0.8 : 1.1) * s, z: z + Math.sin(a) * q, sx: (i ? 1.35 : 1.7) * s * (0.9 + r1() * 0.3) * (near ? 1 : 1.25), ry: r1() * 6, c: tint(c * 0.6 + r1() * 0.4) }); } });
   S.plants.bush.forEach(([x, z, s, y], i) => { const h = height(x, z); for (let k = 0; k < 2; k++) balls.push({ x: x + Math.cos(y + k * 2) * 0.5 * s, y: h + 0.34 * s, z: z + Math.sin(y + k * 2) * 0.5 * s, sx: (0.75 - k * 0.15) * s, ry: y + k, c: tint(((i * 7) % 10) / 10, 0.1) }); });
-  many(new T.CylinderGeometry(0.62, 1, 1, 7, 1, true), new T.MeshStandardMaterial({ roughness: 0.95 }), trunks);
+  many(new T.CylinderGeometry(0.62, 1, 1, 7, 1, true), new T.MeshStandardMaterial({ roughness: 0.95 }), trunks).name = "trunks";
   // Hills beyond the village read as one mass of trees.
   const rh = rng(77), hill = []; for (let i = 0; hill.length < (phone ? 230 : 420) && i < 6000; i++) { const x = -56 + rh() * 146, z = -76 + rh() * 78, h = height(x, z); if (h < 3.2) continue; const s = 2.1 + rh() * 1.5; hill.push({ x, y: h + s * 0.35, z, sx: s, sy: s * 0.85, ry: rh() * 6, c: tint(rh() * 0.7).multiplyScalar(0.92) }); }
-  around(8, leafBall(phone ? 16 : 24, 1.05), leafMat, far2.concat(hill), false);
+  around(8, leafBall(phone ? 16 : 24, 1.05), leafMat, far2.concat(hill), false).forEach((m) => { m.name = "leaves"; });
 
   // ---- The World Tree's crown. Golden lights are checked work, hanging lanterns are work still waiting for someone's check.
   const wt = S.places.find((p) => p.asset === "world-tree"), wy = height(wt.x, wt.z), rt = rng(9), crown = [];
   for (let i = 0; i < 26; i++) { const a = i * 2.39996, k = Math.sqrt((i + 0.5) / 26), R = 4.7 * k; crown.push({ x: wt.x + Math.cos(a) * R, y: wy + 9.6 - 3 * k * k + rt() * 0.8, z: wt.z + Math.sin(a) * R, sx: 1.75 + rt() * 0.55, ry: rt() * 6, c: tint(rt() * 0.6 + (1 - k) * 0.4, 0.05) }); }
-  around(6, leafBall(phone ? 34 : 54, 0.78), leafMat, balls.concat(crown));
+  around(6, leafBall(phone ? 34 : 54, 0.78), leafMat, balls.concat(crown)).forEach((m) => { m.name = "leaves"; });
   const glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 1, 32, 32, 31); g.addColorStop(0, "rgba(255,240,200,1)"); g.addColorStop(0.25, "rgba(255,205,120,.6)"); g.addColorStop(1, "rgba(255,170,70,0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
   const glowMat = new T.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false }), halos = [], glow = (x, y, z, s) => { halos.push({ x, y, z, sx: s }); }; // lantern glows, drawn together below
   const flare = (x, y, z, s) => { const o = new T.Sprite(glowMat); o.position.set(x, y, z); o.scale.setScalar(s); G.add(o); return o; };
@@ -130,7 +131,7 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
   slab.setIndex(Array.from(slab.index.array).slice(0, 63)); // no underside: it lies on the ground
   paths.forEach((L) => { for (let i = 0; i < L.length; i++) for (let k = -1; k <= 1; k++) { const [x, z] = L[i], [a, b] = L[Math.min(i + 1, L.length - 1)], dx = a - x || 0.01, dz = b - z, q = Math.hypot(dx, dz) || 1, o = k * 0.62 + (rs() - 0.5) * 0.25, X = x + (-dz / q) * o + (rs() - 0.5) * 0.2, Z = z + (dx / q) * o + (rs() - 0.5) * 0.2; if (rs() < 0.12) continue; slabs.push({ x: X, y: height(X, Z) + 0.02, z: Z, sx: 0.24 + rs() * 0.13, sy: 0.1, sz: 0.2 + rs() * 0.1, ry: rs() * 3, c: new T.Color().setScalar(0.85 + rs() * 0.35) }); } });
   S.plants.pebble.forEach(([x, z, s, y]) => slabs.push({ x, y: height(x, z) + s * 0.1, z, sx: s, sy: s * 0.7, sz: s * 0.8, ry: y }));
-  const box = new T.BoxGeometry(1, 1, 1), cyl = new T.CylinderGeometry(1, 1, 1, 8), beams = [], logs = [], solids = [];
+  const box = new T.BoxGeometry(1, 1, 1), cyl = new T.CylinderGeometry(1, 1, 1, 8), beams = [], logs = [], solids = trunks.filter((o) => height(o.x, o.z) < 5).map((o) => [o.x, o.z, o.sx]); // you walk round trees too
   for (const p of S.places) {
     const y = height(p.x, p.z); if (p.solid) solids.push([p.x, p.z, p.solid]);
     if (p.asset === "ground-lantern") { beams.push({ x: p.x, y: y + 0.24, z: p.z, sx: 0.2, sy: 0.5 }, { x: p.x, y: y + 0.82, z: p.z, sx: 0.36, sy: 0.07 }); lamps.push({ x: p.x, y: y + 0.62, z: p.z, sx: 0.13, sy: 0.17 }); glow(p.x, y + 0.62, p.z, 1.5); }
@@ -167,14 +168,14 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
     geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
     const put = (x, y, z, s, yaw, id) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true; m.name = id; G.add(m); if (debug && standIn) { const tag = standInLabel(T, "stand-in"); tag.position.set(x, y + Math.max(1.2, (b.max.y - b.min.y) * s + 0.4), z); G.add(tag); } return m; };
     if (standIn) standIns.push(k);
-    if (k === "palm") { const hgt = b.max.y - b.min.y; around(4, geo, mat, S.plants.palm.map(([x, z, s, y]) => ({ x, y: height(x, z) - 0.1, z, sx: (6.4 * s) / hgt, ry: y }))); if (debug && standIn) { const tag = standInLabel(T, "stand-in palm"); const [x, z] = S.plants.palm[0]; tag.position.set(x, height(x, z) + 6.8, z); G.add(tag); } return; }
+    if (k === "palm") { const hgt = b.max.y - b.min.y; around(4, geo, mat, S.plants.palm.map(([x, z, s, y]) => ({ x, y: height(x, z) - 0.1, z, sx: (6.4 * s) / hgt, ry: y }))).forEach((m) => { m.name = "palms"; }); for (const [low, high] of [[0.15, 0.85], [0.85, 1.6]]) solids.push(...trunkSpots(trunkAt(geo.attributes.position.array, geo.index && geo.index.array, (low * hgt) / 6.4, (high * hgt) / 6.4), S.plants.palm.map(([x, z, s, y]) => ({ x, z, s: (6.4 * s) / hgt, yaw: y })))); /* it leans, so two round parts */ if (debug && standIn) { const tag = standInLabel(T, "stand-in palm"); const [x, z] = S.plants.palm[0]; tag.position.set(x, height(x, z) + 6.8, z); G.add(tag); } return; }
     if (k === "world-tree") { const list = Array.isArray(mat) ? mat : [mat]; for (const item of list) if (item && item.color) item.color.setRGB(1.5, 1.12, 0.8); }
     for (const p of S.places.filter((q) => q.asset === k)) named[p.id] = put(p.x, p.y ?? height(p.x, p.z) - (k === "boulders" ? 0.5 : k === "world-tree" ? 0.25 : 0.06), p.z, p.scale, p.yaw, p.id);
   }));
 
   return {
     group: G, sun: key, data: S, height, shoreDist: (x, z) => look(D, x, z), fog: new T.Fog(fogC, S.light.fog_near, S.light.fog_far), sky: fogC, cameras: S.cameras, named, missing, standIns, marks, record,
-    walk(p, dx, dz) { let x = p.x + dx, z = p.z + dz; for (const [a, b, r] of solids) { const q = Math.hypot(x - a, z - b), R = r + 0.35; if (q < R && q > 1e-4) { x = a + ((x - a) / q) * R; z = b + ((z - b) / q) * R; } } if (look(D, x, z) < -0.7 || height(x, z) > 3 || x < -30 || x > 40 || z > 24) return p; return { x, z }; },
+    walk(p, dx, dz, own) { let x = p.x + dx, z = p.z + dz; for (const [a, b, r] of solids) { if (own && a === own.x && b === own.z) continue; const q = Math.hypot(x - a, z - b), R = r + 0.35; if (q < R && q > 1e-4) { x = a + ((x - a) / q) * R; z = b + ((z - b) / q) * R; } } if (look(D, x, z) < -0.7 || height(x, z) > 3 || x < -30 || x > 40 || z > 24) return p; return { x, z }; },
     update(t) { time.value = t; const f = 0.85 + Math.sin(t * 11) * 0.08 + Math.sin(t * 23) * 0.07; fireL.intensity = 14 * f; fireG.scale.setScalar(4 * f); for (const k of ["longtail-1", "longtail-2"]) { const b = named["koh-phangan/" + k]; if (b) { b.position.y = 0.1 + Math.sin(t * 0.9 + b.position.x) * 0.04; b.rotation.z = Math.sin(t * 0.7 + b.position.z) * 0.02; } } },
   };
 }

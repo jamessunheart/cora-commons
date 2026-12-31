@@ -3,12 +3,16 @@
 // It shows only what a builder wrote: a row in the Shared Record or a dated heading in the Builder Forum. It never guesses that someone is working.
 
 import { gaze, greet, HELLO, waving } from "./gait.js";
+import { errand, solidWalk } from "./solid.js";
 
 export const BUILDERS = [
   { id: "claude", name: "Claude", place: "koh-phangan/builders/claude", tone: "#e08a45", look: { top: "#d9803a", low: "#4b3a5e", hair: "#3a2418", style: "bun", skin: "#b9805a" } },
   { id: "grok", name: "Grok", place: "koh-phangan/builders/grok", tone: "#4f8fd0", look: { top: "#3f7fc0", low: "#39424e", hair: "#1f1a18", style: "short", skin: "#9b6a48" } },
   { id: "astra", name: "Astra", place: "koh-phangan/builders/astra", tone: "#4fae6c", look: { top: "#46a062", low: "#5b4632", hair: "#5a3a22", style: "long", skin: "#d3a07a" } },
 ];
+export const BY_BENCH = 1.75; // metres from the fire for a spot in front of a bench. Any further out and the bench is in the way of getting there
+/** The bench and the bamboo frame a builder works at: nobody stands in them. at is the builder's spot { x, z, yaw }, by is how wide a person is, from the middle. @param {any} at @param {number} x @param {number} z @param {number} [by] */
+export function inFrame(at, x, z, by = 0.25) { const c = Math.cos(at.yaw), s = Math.sin(at.yaw), X = Math.abs((x - at.x) * c - (z - at.z) * s), Z = (x - at.x) * s + (z - at.z) * c; return (X < 1.1 + by && Z > 1.7 - by && Z < 3.1 + by) || (X < 0.65 + by && Z > 0.55 - by && Z < 1.05 + by); }
 export const FRESH_MINUTES = 45; // after this long without a word, "building" is no longer shown as current
 
 const ID = /^(?:now|ask|join)-([a-z0-9]{2,20})(?:-|$)/;
@@ -93,6 +97,7 @@ export function drawBuilders({ THREE: T, village: v, person, at = () => null }) 
   }
   function seat(b, home) {
     const spot = home || v.data.places.find((p) => p.id === b.place); if (!spot || all[b.id]) return;
+    const own = { x: spot.x, z: spot.z, yaw: spot.yaw }; // everyone else walks round a builder's spot, they stand in it
     const g = new T.Group(); g.position.set(spot.x, v.height(spot.x, spot.z), spot.z); g.rotation.y = spot.yaw; G.add(g);
     const body = new T.Group(); body.position.copy(g.position); body.rotation.y = spot.yaw; G.add(body);
     const ring = new T.Mesh(new T.RingGeometry(0.62, 0.78, 36), new T.MeshBasicMaterial({ color: b.tone, transparent: true, opacity: 0.8, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; body.add(ring);
@@ -108,14 +113,15 @@ export function drawBuilders({ THREE: T, village: v, person, at = () => null }) 
     const hammer = new T.Group(); pole(hammer, [0, 0, 0], [0, 0, 0.34], 0.018, plank); const head = new T.Mesh(box, new T.MeshStandardMaterial({ color: "#5d6266", roughness: 0.5 })); head.scale.set(0.07, 0.15, 0.07); head.position.z = 0.34; hammer.add(head); hammer.add(head); join(meshes(hammer), hammer);
     const cone = new T.CylinderGeometry(0.75, 0.75, 11, 28, 8, true), tone = new T.Color(b.tone), fade = []; for (let k = 0; k < cone.attributes.position.count; k++) { const u = 0.5 - cone.attributes.position.getY(k) / 11, f = Math.max(0, u) ** 2; fade.push(tone.r * f, tone.g * f, tone.b * f); } cone.setAttribute("color", new T.Float32BufferAttribute(fade, 3));
     const beam = new T.Mesh(cone, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false, toneMapped: false })); beam.position.y = 5.5; beam.visible = false; body.add(beam);
-    site.visible = hammer.visible = false; all[b.id] = { spot, home: { x: spot.x, z: spot.z, yaw: spot.yaw }, goal: null, body, look: b.look, site, hammer, ring, beam, state: "quiet", flash: -99, hello: null }; clothe(all[b.id]);
+    site.visible = hammer.visible = false; ways.also.push((x, z) => site.visible && inFrame(own, x, z)); all[b.id] = { spot, home: { x: spot.x, z: spot.z, yaw: spot.yaw }, goal: null, body, look: b.look, site, hammer, ring, beam, state: "quiet", trip: null, walk: solidWalk((p, dx, dz) => v.walk(p, dx, dz, own), ways.free), flash: -99, hello: null }; clothe(all[b.id]);
   }
+  const ways = v.body || { free: () => true, floor: v.height, also: [] }; // window.js knows where the walls are
   BUILDERS.forEach((b) => seat(b));
   let clock = 0; const before = v.update;
   v.update = (t) => { before(t); const dt = Math.min(0.05, t - clock || 0.016); clock = t;
     for (const o of Object.values(all)) {
-      const to = o.goal || o.home, dx = to.x - o.body.position.x, dz = to.z - o.body.position.z, far = Math.hypot(dx, dz), sp = far > 0.12 ? Math.min(3, far * 3) : 0;
-      if (sp) { const k = Math.min(far, sp * dt); let q = v.walk({ x: o.body.position.x, z: o.body.position.z }, (dx / far) * k, (dz / far) * k); if (far < 1.2) q = { x: o.body.position.x + (dx / far) * k, z: o.body.position.z + (dz / far) * k }; o.body.position.x = q.x; o.body.position.z = q.z; o.spot.x = q.x; o.spot.z = q.z; }
+      const to = o.goal || o.home, go = errand(o.walk, ways.free, { x: o.body.position.x, z: o.body.position.z }, to, o.trip, dt), sp = go.speed, dx = go.dx, dz = go.dz; o.trip = go.trip;
+      if (sp) { o.body.position.x = o.spot.x = go.x; o.body.position.z = o.spot.z = go.z; }
       const atWork = o.state === "building" && !o.goal && !sp, you = o.living ? at() : null, there = you ? Math.hypot(you.x - o.body.position.x, you.z - o.body.position.z) : 99;
       // Someone resting or paused turns to face you when you come near. At work they only look up.
       const want = sp ? Math.atan2(dx, dz) : you && there < HELLO && !o.goal && !atWork ? Math.atan2(you.x - o.body.position.x, you.z - o.body.position.z) : to.yaw; let e = want - o.body.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); o.body.rotation.y += e * Math.min(1, dt * 8); o.body.position.y = v.height(o.body.position.x, o.body.position.z);
@@ -123,8 +129,9 @@ export function drawBuilders({ THREE: T, village: v, person, at = () => null }) 
       if (o.living) { const turn = sp ? null : gaze({ x: o.body.position.x, z: o.body.position.z, yaw: o.body.rotation.y }, you); o.hello = greet(o.hello, { far: there, here: o.state !== "quiet" && !sp, seen: turn !== null, t }); const wave = waving(o.hello, t); o.man.userData.step(dt, sp, t, { act: o.speaking ? "talk" : atWork && !wave ? "work" : null, wave, gaze: turn }); }
       else o.man.userData.step(dt, sp, t);
       if (o.living) { /* people.js moves the arms */ } else if (o.speaking) o.arm.rotation.x = -0.9 - 0.35 * Math.sin(t * 5); else if (atWork) { const k = (t * 1.5) % 1; o.arm.rotation.x = k < 0.62 ? -0.75 - 1.15 * Math.sin((k / 0.62) * Math.PI * 0.5) : -1.9 + 1.15 * ((k - 0.62) / 0.38) ** 2; }
+      o.body.position.y = ways.floor(o.body.position.x, o.body.position.z); // a deck carries them too
       o.ring.material.opacity = o.state === "building" ? 0.55 + 0.4 * Math.sin(t * 3) ** 2 : o.state === "paused" ? 0.45 : 0.22;
       const f = t - o.flash; o.beam.visible = f < 9; if (o.beam.visible) o.beam.material.opacity = 0.32 * Math.min(1, f * 2) * Math.min(1, (9 - f) / 3);
     } };
-  return { set(id, state) { const o = all[id]; if (!o) return; o.state = state; o.site.visible = state !== "quiet"; }, seat, dress(maker) { person = maker; Object.values(all).forEach(clothe); }, speak(id, on) { if (all[id]) all[id].speaking = !!on; }, gather(ids, centre) { for (const o of Object.values(all)) o.goal = null; if (!ids) return; const turn = [4.52, 6.09, 1.38, 0.54, 2.2, 5.36, 3.68]; ids.forEach((id, i) => { const o = all[id], a = turn[i % 7]; if (o) o.goal = { x: centre.x + Math.cos(a) * 2.05, z: centre.z + Math.sin(a) * 2.05, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) }; }); }, celebrate(id) { if (all[id]) all[id].flash = clock; }, all };
+  return { set(id, state) { const o = all[id]; if (!o) return; o.state = state; o.site.visible = state !== "quiet"; }, seat, dress(maker) { person = maker; Object.values(all).forEach(clothe); }, speak(id, on) { if (all[id]) all[id].speaking = !!on; }, gather(ids, centre) { for (const o of Object.values(all)) o.goal = null; if (!ids) return; const turn = [4.52, 6.09, 1.38, 0.54, 2.2, 5.36, 3.68]; ids.forEach((id, i) => { const o = all[id], a = turn[i % 7], r = i % 7 < 3 ? 2.05 : BY_BENCH; if (o) o.goal = { x: centre.x + Math.cos(a) * r, z: centre.z + Math.sin(a) * r, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) }; }); }, celebrate(id) { if (all[id]) all[id].flash = clock; }, all };
 }

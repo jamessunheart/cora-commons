@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { freshPress, stopWhen } from "../../src/one/stop.js";
+import "./view.test.ts"; // these three run with this file, so the long test line in package.json stays the same
+import "./solid.test.ts";
+import "./trunks.test.ts";
+import "./errand.test.ts";
 
 test("Escape, leaving the window, hiding the page and a lost touch each stop you", () => {
   const win = new EventTarget(), doc = Object.assign(new EventTarget(), { hidden: false });
