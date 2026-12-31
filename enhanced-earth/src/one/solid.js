@@ -98,13 +98,14 @@ const THERE = 0.12, REST = 4; // metres from the spot, and seconds to wait befor
 
 /** Slows down at the end, and never cuts through anything on the last metre. dx and dz say which way they face.
  * @param {(p: any, dx: number, dz: number) => any} walk @param {(x: number, z: number) => boolean} free @param {{ x: number, z: number }} p @param {any} to the spot. A new object means a new trip
- * @param {any} trip @param {number} dt seconds @param {number} [top] metres a second @returns {{ trip: any, speed: number, x: number, z: number, dx: number, dz: number }} */
-export function errand(walk, free, p, to, trip, dt, top = 3) {
+ * @param {any} trip @param {number} dt seconds @param {number} [top] metres a second @param {(step: () => any, goal: any, p: any) => any} [among] how to wait for people, see crowd.js @returns {{ trip: any, speed: number, x: number, z: number, dx: number, dz: number }} */
+export function errand(walk, free, p, to, trip, dt, top = 3, among = (step) => step()) {
   const far = Math.hypot(to.x - p.x, to.z - p.z), now = trip && trip.to === to ? trip : { to, goal: null, rest: 0 }, still = { trip: now, speed: 0, x: p.x, z: p.z, dx: 0, dz: 0 };
   if (far <= THERE) { now.goal = null; return still; }
   if (now.rest > 0) { now.rest -= dt; return still; }
   if (!now.goal) now.goal = { x: to.x, z: to.z, r: THERE };
-  const speed = Math.min(top, (now.goal.way && now.goal.way.length ? Math.max(1, far) : far) * 3), q = follow(walk, free, p, now.goal, Math.min(far, speed * dt));
+  const speed = Math.min(top, (now.goal.way && now.goal.way.length ? Math.max(1, far) : far) * 3), q = among(() => follow(walk, free, p, now.goal, Math.min(far, speed * dt)), now.goal, p);
   if (!q) { now.goal = null; now.rest = far < 1 ? Infinity : REST; return still; } // as near as anyone can stand is good enough
+  if (q === p) return still; // waiting for someone
   return { trip: now, speed, x: q.x, z: q.z, dx: q.x - p.x, dz: q.z - p.z };
 }

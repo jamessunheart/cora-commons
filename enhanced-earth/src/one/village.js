@@ -133,7 +133,7 @@ float a=smoothstep(-.35,1.2,s)*mix(.72,.97,smoothstep(.5,9.,d));c=mix(c,fo,clamp
   S.plants.pebble.forEach(([x, z, s, y]) => slabs.push({ x, y: height(x, z) + s * 0.1, z, sx: s, sy: s * 0.7, sz: s * 0.8, ry: y }));
   const box = new T.BoxGeometry(1, 1, 1), cyl = new T.CylinderGeometry(1, 1, 1, 8), beams = [], logs = [], solids = trunks.filter((o) => height(o.x, o.z) < 5).map((o) => [o.x, o.z, o.sx]); // you walk round trees too
   for (const p of S.places) {
-    const y = height(p.x, p.z); if (p.solid) solids.push([p.x, p.z, p.solid]);
+    const y = height(p.x, p.z); if (p.solid && p.asset !== "builder") solids.push([p.x, p.z, p.solid]); /* builders are people: crowd.js keeps you out of them, and their spot is open while they are away */
     if (p.asset === "ground-lantern") { beams.push({ x: p.x, y: y + 0.24, z: p.z, sx: 0.2, sy: 0.5 }, { x: p.x, y: y + 0.82, z: p.z, sx: 0.36, sy: 0.07 }); lamps.push({ x: p.x, y: y + 0.62, z: p.z, sx: 0.13, sy: 0.17 }); glow(p.x, y + 0.62, p.z, 1.5); }
     if (p.asset === "lantern-pole") { posts.push({ x: p.x, y: y + 1.7, z: p.z, sx: 0.075, sy: 3.4, rz: 0.03 }); }
     if (p.asset === "log-bench") { const c = Math.cos(p.yaw), s = Math.sin(p.yaw); beams.push({ x: p.x, y: y + 0.46, z: p.z, sx: 2.1, sy: 0.16, sz: 0.52, ry: p.yaw }); for (const k of [-0.75, 0.75]) logs.push({ x: p.x + c * k, y: y + 0.18, z: p.z - s * k, sx: 0.2, sy: 0.5, ry: p.yaw, rx: Math.PI / 2 }); }

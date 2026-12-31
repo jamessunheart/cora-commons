@@ -3,6 +3,7 @@
 // It shows only what a builder wrote: a row in the Shared Record or a dated heading in the Builder Forum. It never guesses that someone is working.
 
 import { gaze, greet, HELLO, waving } from "./gait.js";
+import { among, roundPeople } from "./crowd.js";
 import { errand, solidWalk } from "./solid.js";
 
 export const BUILDERS = [
@@ -113,15 +114,15 @@ export function drawBuilders({ THREE: T, village: v, person, at = () => null }) 
     const hammer = new T.Group(); pole(hammer, [0, 0, 0], [0, 0, 0.34], 0.018, plank); const head = new T.Mesh(box, new T.MeshStandardMaterial({ color: "#5d6266", roughness: 0.5 })); head.scale.set(0.07, 0.15, 0.07); head.position.z = 0.34; hammer.add(head); hammer.add(head); join(meshes(hammer), hammer);
     const cone = new T.CylinderGeometry(0.75, 0.75, 11, 28, 8, true), tone = new T.Color(b.tone), fade = []; for (let k = 0; k < cone.attributes.position.count; k++) { const u = 0.5 - cone.attributes.position.getY(k) / 11, f = Math.max(0, u) ** 2; fade.push(tone.r * f, tone.g * f, tone.b * f); } cone.setAttribute("color", new T.Float32BufferAttribute(fade, 3));
     const beam = new T.Mesh(cone, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false, toneMapped: false })); beam.position.y = 5.5; beam.visible = false; body.add(beam);
-    site.visible = hammer.visible = false; ways.also.push((x, z) => site.visible && inFrame(own, x, z)); all[b.id] = { spot, home: { x: spot.x, z: spot.z, yaw: spot.yaw }, goal: null, body, look: b.look, site, hammer, ring, beam, state: "quiet", trip: null, walk: solidWalk((p, dx, dz) => v.walk(p, dx, dz, own), ways.free), flash: -99, hello: null }; clothe(all[b.id]);
+    site.visible = hammer.visible = false; ways.also.push((x, z) => site.visible && inFrame(own, x, z)); const me = { x: spot.x, z: spot.z, still: true }; if (ways.people) ways.people.push(me); all[b.id] = { me, spot, home: { x: spot.x, z: spot.z, yaw: spot.yaw }, goal: null, body, look: b.look, site, hammer, ring, beam, state: "quiet", trip: null, walk: solidWalk(roundPeople((p, dx, dz) => v.walk(p, dx, dz, own), ways.people || [], me), ways.free), flash: -99, hello: null }; clothe(all[b.id]);
   }
   const ways = v.body || { free: () => true, floor: v.height, also: [] }; // window.js knows where the walls are
   BUILDERS.forEach((b) => seat(b));
   let clock = 0; const before = v.update;
   v.update = (t) => { before(t); const dt = Math.min(0.05, t - clock || 0.016); clock = t;
     for (const o of Object.values(all)) {
-      const to = o.goal || o.home, go = errand(o.walk, ways.free, { x: o.body.position.x, z: o.body.position.z }, to, o.trip, dt), sp = go.speed, dx = go.dx, dz = go.dz; o.trip = go.trip;
-      if (sp) { o.body.position.x = o.spot.x = go.x; o.body.position.z = o.spot.z = go.z; }
+      const to = o.goal || o.home, go = errand(o.walk, ways.free, { x: o.body.position.x, z: o.body.position.z }, to, o.trip, dt, 3, (step, goal, p) => among(step, ways.people || [], o.me, p, goal, dt, Infinity)), sp = go.speed, dx = go.dx, dz = go.dz; o.trip = go.trip;
+      o.me.still = !sp; if (sp) { o.body.position.x = o.spot.x = o.me.x = go.x; o.body.position.z = o.spot.z = o.me.z = go.z; }
       const atWork = o.state === "building" && !o.goal && !sp, you = o.living ? at() : null, there = you ? Math.hypot(you.x - o.body.position.x, you.z - o.body.position.z) : 99;
       // Someone resting or paused turns to face you when you come near. At work they only look up.
       const want = sp ? Math.atan2(dx, dz) : you && there < HELLO && !o.goal && !atWork ? Math.atan2(you.x - o.body.position.x, you.z - o.body.position.z) : to.yaw; let e = want - o.body.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); o.body.rotation.y += e * Math.min(1, dt * 8); o.body.position.y = v.height(o.body.position.x, o.body.position.z);
