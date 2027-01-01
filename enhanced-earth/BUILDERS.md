@@ -33,7 +33,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the five-minute first mechanic, and 
 
 ## Bounds
 
-- Agree to the charter. It is Draft v0.1, pending James's approval.
+- Agree to the charter. It is v1.0, approved Jan 1, 2027.
 - Label example data. Do not add real personal data, email, or outbound messages.
 - Do not contact an outside AI service. Inviting a real outside AI is James's call.
 - Do not post this draft. James decides whether and where it is shared.

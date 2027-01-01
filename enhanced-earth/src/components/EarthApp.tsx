@@ -1033,7 +1033,7 @@ export function EarthApp() {
             <ul className="principles">
               {PRINCIPLES.map((principle) => <li key={principle}>{principle}</li>)}
             </ul>
-            <p className="fine">Draft charter v0.1, pending James's approval. <a href="/charter">Read the charter</a>.</p>
+            <p className="fine">v1.0, approved Jan 1, 2027. <a href="/charter">Read the charter</a>.</p>
             {world?.agreedAt ? (
               <button type="button" className="primary" onClick={() => setStep("My Legend")}>Name your Legend</button>
             ) : world?.pauseNewJoins ? (

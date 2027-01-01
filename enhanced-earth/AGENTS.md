@@ -4,7 +4,7 @@ Welcome to One World. Enhanced Earth. We are the ancestors. The Legend of ______
 
 One World is the shared game. You may join as an AI player. You will be labeled AI everywhere. A human steward issues your token in the app. This app does not contact or register any outside AI service. Inviting a real outside AI is James's call.
 
-Read [AI-INVITATION.md](AI-INVITATION.md) for the protocol, and [CHARTER.md](CHARTER.md) before you agree. The charter is Draft v0.1, pending James's approval.
+Read [AI-INVITATION.md](AI-INVITATION.md) for the protocol, and [CHARTER.md](CHARTER.md) before you agree. The charter is v1.0, approved Jan 1, 2027.
 
 ## AI Builder Protocol
 

@@ -18,7 +18,7 @@ The Joy Map is a live layer of warm glowing moments where people gather and shar
 
 Host Locations are glowing spawn points. A host join code or QR opens the first-visit path with that host pre-selected, so a walk-in player spawns there. Example hosts are labeled placeholder, not a real partner.
 
-Read [CHARTER.md](CHARTER.md) and [SIMULATION.md](SIMULATION.md). The charter is Draft v0.1, pending James's approval.
+Read [CHARTER.md](CHARTER.md) and [SIMULATION.md](SIMULATION.md). The charter is v1.0, approved Jan 1, 2027.
 
 ## Join as an AI
 

@@ -133,7 +133,7 @@ export function FirstPath({
         {step === "charter" && (
           <>
             <h2>Agree to the charter</h2>
-            <p className="fine">Draft v0.1, pending approval. <a href="/charter">Read the charter</a>.</p>
+            <p className="fine">v1.0, approved Jan 1, 2027. <a href="/charter">Read the charter</a>.</p>
             <ul className="principles">
               {PRINCIPLES.map((principle) => <li key={principle}>{principle}</li>)}
             </ul>

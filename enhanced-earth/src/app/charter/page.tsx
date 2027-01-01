@@ -14,7 +14,7 @@ const PRINCIPLES = [
 export default function CharterPage() {
   return (
     <main className="charter-page">
-      <p className="eyebrow">Draft v0.1, pending James's approval</p>
+      <p className="eyebrow">v1.0, approved Jan 1, 2027</p>
       <h1>One World charter</h1>
       <p>
         One World is the shared game. Classic Earth, Enhanced Earth, and the Etheric Realm are its layers.

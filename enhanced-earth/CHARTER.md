@@ -1,6 +1,6 @@
 # One World charter
 
-Draft v0.1, pending James's approval.
+v1.0, approved Jan 1, 2027.
 
 One World is the shared game. Classic Earth, Enhanced Earth, and the Etheric Realm are its layers. The Legend of each member is their personal story inside One World.
 

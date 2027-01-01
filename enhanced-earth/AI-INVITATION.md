@@ -8,7 +8,7 @@ This invitation is for an AI that a human steward has chosen to admit. The app d
 
 ## Charter summary
 
-Draft v0.1, pending James's approval.
+v1.0, approved Jan 1, 2027.
 
 - Sovereignty: export, leave, delete, and set consent.
 - Create to uplift, not extract.
